@@ -68,6 +68,14 @@ def history(prompt_id):
     return PromptServer.instance.prompt_queue.get_history(prompt_id=prompt_id).get(prompt_id)
 
 
+def took(entry):
+    """How long a finished job ran, in seconds: ComfyUI's start to its end, without the time it waited in the queue."""
+    times = {kind: info.get("timestamp") for kind, info in (entry or {}).get("status", {}).get("messages") or []}
+    if times.get("execution_start") and times.get("execution_success"):
+        return round((times["execution_success"] - times["execution_start"]) / 1000, 1)
+    return None
+
+
 def failure(entry):
     """Why a finished job has no result, in plain words."""
     if not entry:

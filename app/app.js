@@ -160,6 +160,13 @@ const viewUrl = (folder, file) => `/view?type=output&subfolder=${encodeURICompon
 const fileUrl = (subfolder, file) => `/view?type=output&subfolder=${encodeURIComponent(subfolder)}&filename=${encodeURIComponent(file)}`;
 const clipUrl = (c) => c.url || (c.file ? fileUrl(c.subfolder || OPT.root + (kindOf(c) === "image" ? "/stills" : "/clips"), c.file) : "");
 // H3 takes lengths in steps of 17 frames, so a clip gets the nearest such length.
+// A render's time: 47 s, 3 min 12 s, 1 h 4 min.
+function tookText(seconds) {
+  const s = Math.round(seconds);
+  if (s < 60) return s + " s";
+  if (s < 3600) return Math.floor(s / 60) + " min " + (s % 60) + " s";
+  return Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min";
+}
 const snapFrames = (seconds) => 5 + 17 * Math.max(1, Math.round((seconds * OPT.length.fps - 5) / 17));
 const isBusy = (c) => c.status === "queued" || c.status === "rendering";
 const loraText = (l) => l.name.replace(/\\/g, "/").split("/").pop().replace(/\.[^.]+$/, "") + " · " + Number(l.strength).toFixed(2);
@@ -2291,7 +2298,8 @@ function renderClipSide(c) {
       <dt>Resolution</dt><dd>${mpText(c.res)} (${c.width}×${c.height})</dd>
       <dt>Aspect</dt><dd>${c.aspect}</dd>
       <dt>Length</dt><dd>${c.len} s · ${snapFrames(c.len)} frames</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.took ? `
+      <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
       ${samplingFacts(c)}
     </dl>
@@ -2334,7 +2342,8 @@ function renderImageSide(c) {
       <dt>Guidance</dt><dd>${Number(c.cfg).toFixed(1)}</dd>
       <dt>Resolution</dt><dd>${mpText(c.res)} (${c.width}×${c.height})</dd>
       <dt>Aspect</dt><dd>${c.edit ? "The picture's shape" : c.aspect}</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.took ? `
+      <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
       ${samplingFacts(c)}
       <dt>Negative</dt><dd>${c.negative != null ? (c.negative ? esc(c.negative) : '<span class="label">None</span>') : esc(negativeDefault(c.model)) || '<span class="label">None</span>'}</dd>
@@ -2393,7 +2402,8 @@ function renderKleinSide(c) {
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Guidance</dt><dd>${Number(c.cfg).toFixed(1)}</dd>
       <dt>Size</dt><dd>${c.size && c.size !== "match" ? esc(c.size) : swap ? "Match the body" : "Match image 1"} · ${c.width}×${c.height} (${mpText(c.res)})</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.took ? `
+      <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
     </dl>
     ${c.imported ? `<p class="hint imported">Imported from ${esc(c.imported)}${c.found === "graph" ? ". Settings worked out from its ComfyUI workflow" : ""}.</p>` : ""}
@@ -2444,7 +2454,8 @@ function renderPrunaSide(c) {
       <dt>Enhance</dt><dd>${c.enhance ? "On" : "Off"}</dd>
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Size</dt><dd>${sheet ? "Sheet" : c.size && c.size !== "match" ? esc(c.size) : list[0] ? "Match picture 1" : "1:1"} · ${c.width}×${c.height} (${mpText(c.res)})</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.took ? `
+      <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
     </dl>
     ${c.imported ? `<p class="hint imported">Imported from ${esc(c.imported)}.</p>` : ""}
