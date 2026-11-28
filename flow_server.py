@@ -1525,7 +1525,7 @@ async def watch_real():
                         entry = comfy_link.history(pid)
                         file, why = video_file(entry), comfy_link.failure(entry)
                     if file:
-                        extra = {}
+                        extra = {"took": comfy_link.took(entry)} if comfy_link.took(entry) else {}
                         if clip.get("family") == "ph3" and clip.get("enhance"):
                             extra["upsampled"] = ph3_bridge.upsampled_text(entry)
                         # A video swap's swap is a dict; a Klein face swap's is True. Motion's picked people too.
