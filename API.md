@@ -105,7 +105,8 @@ A clip record (the fields you'll use):
   "starred": false, "created": 1764170000.0,
   "prompt_id": "...",                            // ComfyUI's job id
   "pictures": [{ "id": "i…", "name": "anna" }, { "id": "i…", "name": "walk", "kind": "video" }],
-  "silent": true                                 // only when saved without sound
+  "silent": true,                                // only when saved without sound
+  "took": 192.4                                  // seconds it rendered (without queue wait), once done
 }
 ```
 
