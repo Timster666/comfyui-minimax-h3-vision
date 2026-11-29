@@ -1487,9 +1487,7 @@ function renderLibList() {
   if (isGen()) { renderGenList(); return; }
   const items = uploadItems();
   $("libList").innerHTML = `
-    <label class="lib-upload">${ICON.upload}${state.tab === "video" ? "Upload image or video" : "Upload image"}
-      <input type="file" accept="${state.tab === "video" ? "image/*,video/*" : "image/*"}" multiple data-change="addImages">
-    </label>`
+    <button class="lib-upload" data-act="libUpload">${ICON.upload}${state.tab === "video" ? "Upload image or video" : "Upload image"}</button>`
     + (items.length ? items.map((r) => `
       <div class="lib-item ${r.id === state.library.selected ? "on" : ""}" data-act="libSelect" data-id="${r.id}" role="option" tabindex="${r.id === state.library.selected ? 0 : -1}" aria-selected="${r.id === state.library.selected}" draggable="true" data-drag-ref="${r.id}" title="Drag into the prompt">
         <span class="lib-thumb" style="background:${r.tone}"><img src="${r.img}" alt="" draggable="false"></span>
@@ -3563,6 +3561,14 @@ const ACT = {
     if (!generatedItems().some((c) => c.id === state.library.selectedGen)) state.library.selectedGen = generatedItems()[0]?.id || null;
     render();
     if (state.library.open) $("libQuery")?.focus();
+  },
+  // The file input lives outside the list: the list is redrawn while renders report progress, and a redraw while
+  // the file chooser was open threw the chosen files away with the old input.
+  libUpload: () => {
+    const input = $("libFile");
+    input.accept = state.tab === "video" ? "image/*,video/*" : "image/*";
+    input.value = "";
+    input.click();
   },
   libSource: (id) => {
     state.library.source = id;
