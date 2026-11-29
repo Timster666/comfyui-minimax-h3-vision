@@ -361,7 +361,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .lib-sort { width: 160px; border-radius: 14px; min-height: 48px; }
 .lib-body { flex: 1; min-height: 0; display: flex; gap: 12px; }
 .lib-list { width: 300px; flex-shrink: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding-right: 4px; }
-.lib-upload { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; margin-bottom: 6px; border-radius: 12px; border: 1px dashed var(--line-strong); color: var(--text); font-weight: 500; cursor: pointer; flex-shrink: 0; }
+.lib-upload { position: relative; width: 100%; background: none; font: inherit; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; margin-bottom: 6px; border-radius: 12px; border: 1px dashed var(--line-strong); color: var(--text); font-weight: 500; cursor: pointer; flex-shrink: 0; }
 .lib-upload:hover, .lib-upload:focus-within { border-color: var(--accent); color: var(--accent-text); }
 .lib-upload input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 [data-drag-ref] { cursor: grab; }
@@ -1179,5 +1179,6 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
 <script src="edit.js"></script>
 <script src="app.js"></script>
 <script src="builder.js"></script>
+<input type="file" id="libFile" multiple hidden data-change="addImages">
 </body>
 </html>
