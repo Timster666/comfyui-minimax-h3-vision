@@ -134,6 +134,13 @@ body.library-open .refs { position: relative; z-index: 6; }
 .ref-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ref-video { position: absolute; left: 4px; bottom: 4px; display: flex; align-items: center; gap: 3px; padding: 1px 6px 1px 4px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 10.5px; pointer-events: none; }
 .ref-video svg { width: 9px; height: 9px; }
+.ref-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ref-fact { display: flex; align-items: center; gap: 10px; font-size: 13px; min-width: 0; }
+.ref-fact > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ref-fact-pic { flex: none; width: 34px; height: 34px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: var(--raised); color: var(--muted); }
+.ref-fact-pic img { width: 100%; height: 100%; object-fit: cover; }
+.ref-fact-pic svg { width: 12px; height: 12px; }
+.ref-fact-name { color: var(--text-soft); }
 .lib-sound { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-weight: 600; font-size: 13px; cursor: pointer; }
 .lib-sound .hint { flex-basis: 100%; font-weight: 400; }
 .lib-big video { width: 100%; max-height: 100%; border-radius: 10px; background: #000; display: block; }
