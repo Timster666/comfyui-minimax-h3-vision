@@ -472,6 +472,18 @@ async def refmods(request):
     return web.json_response({"job": job, "jobs": maker.status()})
 
 
+async def queue_order(request):
+    """GET: the waiting clips, the next to run first ({"order": [clip ids]}). POST {order: [clip ids]}: run those
+    waiting clips in that order (they swap places among themselves in ComfyUI's queue)."""
+    async with _lock:
+        by_prompt = {c.get("prompt_id"): c["id"] for c in read_project()["clips"] if c.get("status") == "queued"}
+    if request.method == "POST":
+        ids = (await request.json()).get("order") or []
+        prompts = {c: p for p, c in by_prompt.items()}
+        comfy_link.reorder([prompts[i] for i in ids if i in prompts])
+    return web.json_response({"order": [by_prompt[p] for p in comfy_link.waiting_order() if p in by_prompt]})
+
+
 async def restart_comfy(request):
     """POST {force}: restart ComfyUI in place, as ComfyUI-Manager's Restart does (the same process, so a pod whose
     start script ends by running ComfyUI keeps running). Refused with the queue's count while it's busy, unless forced."""
@@ -2073,6 +2085,8 @@ ROUTES = (
     ("POST", "/mmflow/api/lora-links/{id}/cancel", lora_links),
     ("POST", "/mmflow/api/models/add", add_model),
     ("POST", "/mmflow/api/restart", restart_comfy),
+    ("GET", "/mmflow/api/queue", queue_order),
+    ("POST", "/mmflow/api/queue", queue_order),
     ("POST", "/mmflow/api/models/{id}/{action}", models_action),
     ("POST", "/mmflow/api/images/from-clip", image_from_clip),
     ("PATCH", "/mmflow/api/images/{id}", rename_image),
