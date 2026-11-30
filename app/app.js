@@ -458,13 +458,13 @@ const tabClips = () => state.clips.filter((c) => tabOf(c) === state.tab);
 const filteredClips = () => tabClips();
 
 function renderFilters() {
+  $("queueChip").innerHTML = state.queueStopped
+      ? `<button class="chip queue-chip stopped" data-act="queueSwitch" title="Put the waiting renders back into ComfyUI's queue, in their order">${ICON.play}Start queue${held() ? " · " + held() : ""}</button>`
+      : `<button class="chip queue-chip" data-act="queueSwitch" title="Hold the waiting renders (the one rendering finishes). New ones wait too, until you start the queue again. Held renders also survive a ComfyUI restart.">${ICON.pause}Stop queue</button>`;
   const n = pickedHere().length, what = imageTab() ? (n === 1 ? "image" : "images") : n === 1 ? "video" : "videos";
   $("filters").innerHTML = `<span class="chip on count">All · ${tabClips().length}</span>`
     + `<label class="chip import" title="Bring in a video or image made earlier. Its prompt and settings are read from the file. A .zip from Export .zip brings its reference images too. You can also drop files on the page.">${ICON.upload}Import
         <input type="file" accept="video/*,image/png,image/jpeg,image/webp,.zip,application/zip" multiple data-change="importFiles"></label>`
-    + (state.queueStopped
-      ? `<button class="chip queue-chip stopped" data-act="queueSwitch" title="Put the waiting renders back into ComfyUI's queue, in their order">${ICON.play}Start queue${held() ? " · " + held() : ""}</button>`
-      : `<button class="chip queue-chip" data-act="queueSwitch" title="Hold the waiting renders (the one rendering finishes). New ones wait too, until you start the queue again. Held renders also survive a ComfyUI restart.">${ICON.pause}Stop queue</button>`)
     + `<button class="chip delete-chip" data-act="deletePicked" ${n ? "" : "disabled"} title="${n ? `Delete the ${n} ticked ${what}` : "Tick videos or images to delete them: the box on each, or ⌘-click (Ctrl-click) and Shift-click"}">${ICON.trash}Delete${n ? " " + n : ""}</button>`
     + (n ? `<button class="link clear-pick" data-act="clearPicked">Clear selection</button>` : "");
 }

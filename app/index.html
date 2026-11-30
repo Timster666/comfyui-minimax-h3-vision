@@ -72,6 +72,7 @@ svg { display: block; }
 .pic { display: block; overflow: hidden; }
 .pic img, .pic video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .busy { position: absolute; inset: 0; z-index: 2; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(20,21,24,.86); color: #c9cbd0; font-size: 13px; }
+.head-right { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .queue-chip { display: inline-flex; align-items: center; gap: 8px; }
 .queue-chip:hover { color: var(--text); }
 .queue-chip svg { width: 12px; height: 12px; flex: none; }
@@ -919,10 +920,13 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
 <main class="gallery" id="gallery">
   <div class="gallery-head">
     <div class="filters" id="filters"></div>
-    <label class="per-row"><span id="perRowLabel">Videos per row</span>
-      <input type="range" id="perRow" min="1" max="8" step="1" value="3" data-input="perRow">
-      <output id="perRowVal">3</output>
-    </label>
+    <div class="head-right">
+      <span id="queueChip"></span>
+      <label class="per-row"><span id="perRowLabel">Videos per row</span>
+        <input type="range" id="perRow" min="1" max="8" step="1" value="3" data-input="perRow">
+        <output id="perRowVal">3</output>
+      </label>
+    </div>
   </div>
   <div class="grid" id="grid"></div>
 </main>
