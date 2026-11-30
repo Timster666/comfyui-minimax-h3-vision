@@ -66,6 +66,7 @@ state: leave it alone; `PUT /mmflow/api/ui` is Vision's) and `edit` (its editor)
   "prompt": "The woman in <Picture 1> walks along the beach at dusk.",
   "pictures": ["i1a2b3c4d5"],   // reference ids, in order (optional: leave out for no references)
   "client_id": "myui-x7f3",     // your WebSocket's clientId, so live previews reach you (optional)
+  "enhance": { "on": true, "frames": 2, "sharpen": "light" },   // optional: smoother (2 or 3× the frames, 1 = off) and sharper
   "settings": {
     "model": "MiniMax H3 Turbo", // a model's name from options.models
     "aspect": "16:9",
@@ -105,7 +106,8 @@ A clip record (the fields you'll use):
   "pictures": [{ "id": "i…", "name": "anna", "original": "Anna.png" }, { "id": "i…", "name": "walk", "kind": "video" }],
                                                  // the references, in order; original: the uploaded file's name
   "silent": true,                                // only when saved without sound
-  "took": 192.4                                  // seconds it rendered (without queue wait), once done
+  "took": 192.4,                                 // seconds it rendered (without queue wait), once done
+  "enhance": { "frames": 2, "sharpen": "light" }, "fps": 48   // when enhanced; "from": the video it was made from
 }
 ```
 
@@ -153,6 +155,9 @@ cut to the render's length.
 - `POST /mmflow/api/preview`: the same body as generate; replies with what H3 would get (prompt texts, pictures,
   reference videos, model files) without rendering.
 - `GET /mmflow/api/loras`: the LoRA list again (after adding one).
+- `GET /mmflow/api/enhance`: whether smoother motion can run (`model`, the frame interpolation file, or null with `why`)
+  and the choices. `POST /mmflow/api/clips/{id}/enhance` `{"frames": 1|2|3, "sharpen": "off|light|medium|strong"}`:
+  a finished video enhanced into a new clip.
 - `GET /mmflow/api/queue`: `{"order": [clip ids], "running": [clip ids], "stopped"}`: the waiting clips, the next
   to run first (held ones after), and those ComfyUI has started (their clip may still say queued for a moment).
   `POST /mmflow/api/queue` `{"order": [clip ids]}`: run those waiting clips in that order (they swap places among
