@@ -2288,12 +2288,13 @@ function lorasField(s) {
       ${s.loras.map((l) => `<div class="lora ${l.on ? "" : "dim"}">
           <button class="switch ${l.on ? "on" : ""}" data-act="toggleLora" data-id="${esc(l.id)}" aria-label="${l.on ? "Switch off" : "Switch on"} ${esc(l.name)}" aria-pressed="${l.on}"></button>
           <div class="lora-body">
-            <span class="lora-name" title="${esc(l.name)}">${esc(loraStem(l.name))}</span>
+            <button class="lora-name lora-pick" data-act="loraDrop" data-id="${esc(l.id)}" title="${esc(l.name)} · click to choose another"><span class="lora-pick-text">${esc(loraStem(l.name))}</span><span class="lora-caret" aria-hidden="true">▾</span></button>
             <input type="range" min="0" max="2" step="0.05" value="${l.strength}" data-input="loraStrength" data-id="${esc(l.id)}" aria-label="Strength of ${esc(l.name)}">
           </div>
           <span class="lora-val" data-strength="${esc(l.id)}">${Number(l.strength).toFixed(2)}</span>
           <button class="lora-x" data-act="removeLora" data-id="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">${ICON.x}</button>
         </div>`).join("")}
+      ${s.loras.length ? "" : `<button class="lora lora-empty" data-act="loraDrop" data-id="">${ICON.plus}<span>Choose a LoRA</span><span class="lora-caret" aria-hidden="true">▾</span></button>`}
     </div>`;
 }
 
@@ -3127,6 +3128,66 @@ async function fetchLoras(refresh) {
     if (!$("loraModal").contains(document.activeElement)) (refresh ? $("loraRefresh") : $("loraQuery")).focus();
   }
 }
+// Click a LoRA's name (or the empty slot) for a list of this model's LoRAs: picking one swaps it in (keeping the
+// strength), or adds it. The full LoRA window (+ Add LoRA) still has folders, uploads and links.
+const LDROP = { id: null, q: "", sel: 0 };
+const loraDrop = document.createElement("div");
+loraDrop.className = "lora-drop";
+loraDrop.hidden = true;
+loraDrop.innerHTML = '<input type="search" class="lora-drop-q" placeholder="Search LoRAs" aria-label="Search LoRAs" autocomplete="off"><div class="lora-drop-list" role="listbox"></div>';
+document.body.appendChild(loraDrop);
+const loraDropQ = loraDrop.querySelector("input"), loraDropList = loraDrop.querySelector(".lora-drop-list");
+function loraDropItems() {
+  const words = LDROP.q.toLowerCase().split(/\s+/).filter(Boolean);
+  return (OPT.loras || []).filter((n) => loraRank(n) < 2 && words.every((w) => n.toLowerCase().includes(w)))
+    .sort((a, b) => loraRank(a) - loraRank(b) || loraStem(a).localeCompare(loraStem(b)));
+}
+function renderLoraDrop() {
+  const items = loraDropItems();
+  LDROP.sel = Math.min(LDROP.sel, Math.max(0, items.length - 1));
+  loraDropList.innerHTML = items.length ? items.map((n, i) => {
+    const used = state.settings.loras.some((l) => l.id === n);
+    return `<button class="lora-drop-item ${i === LDROP.sel ? "on" : ""} ${n === LDROP.id ? "current" : ""}" role="option" aria-selected="${i === LDROP.sel}" data-name="${esc(n)}" ${used && n !== LDROP.id ? "disabled" : ""}>
+        <span>${esc(loraStem(n))}</span><small>${esc(loraFolder(n) || "Not sorted")}${n === LDROP.id ? " · in use here" : used ? " · already added" : ""}</small></button>`;
+  }).join("") : `<p class="hint lora-drop-none">${(OPT.loras || []).length ? "No LoRA matches." : "No LoRAs yet: + Add LoRA can upload one or fetch it from a link."}</p>`;
+  loraDropList.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+}
+function openLoraDrop(anchor, id) {
+  LDROP.id = id || null; LDROP.q = ""; LDROP.sel = 0;
+  loraDropQ.value = "";
+  const at = loraDropItems().indexOf(id);
+  if (at >= 0) LDROP.sel = at;
+  loraDrop.hidden = false;
+  const box = anchor.getBoundingClientRect(), w = Math.max(300, box.width);
+  loraDrop.style.width = w + "px";
+  loraDrop.style.left = Math.max(12, Math.min(innerWidth - w - 12, box.left)) + "px";
+  const below = innerHeight - box.bottom - 16;
+  loraDrop.style.maxHeight = Math.max(200, Math.min(420, below > 240 ? below : box.top - 16)) + "px";
+  loraDrop.style.top = (below > 240 ? box.bottom + 6 : Math.max(12, box.top - 6 - loraDrop.offsetHeight)) + "px";
+  renderLoraDrop();
+  if (below <= 240) loraDrop.style.top = Math.max(12, box.top - 6 - loraDrop.offsetHeight) + "px";
+  loraDropQ.focus();
+}
+const closeLoraDrop = () => { loraDrop.hidden = true; };
+function pickLoraDrop(name) {
+  if (!name) return;
+  const list = state.settings.loras, old = list.find((l) => l.id === LDROP.id);
+  if (old && name !== old.id) Object.assign(old, { id: name, name });
+  else if (!old && !list.some((l) => l.id === name)) list.push({ id: name, name, strength: 1, on: true });
+  closeLoraDrop();
+  saveUi();
+  render();
+}
+loraDropQ.addEventListener("input", () => { LDROP.q = loraDropQ.value; LDROP.sel = 0; renderLoraDrop(); });
+loraDropQ.addEventListener("keydown", (e) => {
+  const items = loraDropItems();
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); LDROP.sel = Math.max(0, Math.min(items.length - 1, LDROP.sel + (e.key === "ArrowDown" ? 1 : -1))); renderLoraDrop(); }
+  else if (e.key === "Enter") { e.preventDefault(); const n = items[LDROP.sel]; if (n && !(state.settings.loras.some((l) => l.id === n) && n !== LDROP.id)) pickLoraDrop(n); }
+  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeLoraDrop(); }
+});
+loraDropList.addEventListener("click", (e) => { const b = e.target.closest(".lora-drop-item"); if (b && !b.disabled) pickLoraDrop(b.dataset.name); });
+document.addEventListener("pointerdown", (e) => { if (!loraDrop.hidden && !loraDrop.contains(e.target) && !e.target.closest("[data-act=loraDrop]")) closeLoraDrop(); }, true);
+
 function toggleLoraFile(name) {
   if (loraUsed(name)) state.settings.loras = state.settings.loras.filter((l) => l.id !== name && loraBase(l.id) !== loraBase(name));
   else state.settings.loras.push({ id: name, name, strength: 1, on: true });
@@ -3845,6 +3906,7 @@ const ACT = {
   seedMode: (id) => { state.settings.seedMode = id; render(); },
   rollSeed: () => { state.settings.seed = newSeed(); render(); },
   loraPicker: () => openLoras(),
+  loraDrop: (id, el) => { if (!loraDrop.hidden && LDROP.id === (id || null)) { closeLoraDrop(); return; } openLoraDrop(el.closest(".lora") || el, id); },
   closeLoras: () => closeLoras(),
   refreshLoras: () => fetchLoras(true),
   uploadLora: () => $("loraFile").click(),
