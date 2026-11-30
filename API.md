@@ -49,8 +49,7 @@ The whole project and the choices this pod offers. The fields a video UI needs:
     "videoMP": { "min": 0.1, "max": 2.0 },          // the size range, in megapixels (1 MP = 1024×1024)
     "length": { "min": 2, "max": 20, "fps": 24 },   // seconds
     "loras": ["MiniMax H3/some_lora.safetensors"],  // every LoRA file in models/loras, Klein's too: names as settings take them
-    "samplers": [...], "schedulers": [...],
-    "realism": { "file": "MMH3-Realism-V2.safetensors", "strength": 1.2, "range": [0, 3], "start_sigma": 0.75 }  // file null: not installed
+    "samplers": [...], "schedulers": [...]
   }
 }
 ```
@@ -75,7 +74,6 @@ state: leave it alone; `PUT /mmflow/api/ui` is Vision's) and `edit` (its editor)
     "steps": 8,                  // within the model's minSteps..maxSteps, in stepSize steps
     "seedMode": "random",        // or "fixed" with "seed": 1234
     "loras": [{ "name": "MiniMax H3/x.safetensors", "strength": 1.0, "on": true }],
-    "realism": { "on": true, "strength": 1.2 },   // optional
     "sound": true,               // false: saved without sound
     "sampler": null, "scheduler": null            // optional; null is the model's own
   }

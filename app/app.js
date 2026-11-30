@@ -905,7 +905,7 @@ function motionNote(model) {
     : `${esc(model.name)} runs without the DMD turbo LoRA, on Steps, Sampler and Scheduler below: slower, and untested with the motion LoRAs.`;
   const dmd = turbo === false ? `<label class="motion-dmd"><input type="checkbox" data-change="motionDmd" ${state.motionDmd ? "checked" : ""}> Use the DMD 8-step turbo LoRA (the author's way)</label>` : "";
   return `<div class="motion-note"><b>Motion from a video is on.</b> ${how} Aspect ratio and Length come from the video;
-    Realism and RefMods aren't used. Model, Resolution, Seed and LoRAs apply.${dmd}</div>`;
+    RefMods aren't used. Model, Resolution, Seed and LoRAs apply.${dmd}</div>`;
 }
 
 // TARA when it can run here, else Motion Transfer v1.0.
@@ -1769,7 +1769,6 @@ function renderSettings() {
       </div>
     </div>
 
-    ${state.tab === "video" ? realismField(s) : ""}
     ${state.tab === "video" ? soundField(s) : ""}
     ${lorasField(s)}
     ${state.tab === "video" ? refmodsField(s) : ""}
@@ -2253,24 +2252,6 @@ function samplingFields(s, model) {
     </div>`;
 }
 
-// Realism: the MMH3 Realism Slider LoRA on every video, joining after the first steps so the composition stays.
-const realismOf = (s) => (s.realism ||= { on: true, strength: OPT.realism?.strength || 1.2 });
-function realismField(s) {
-  const R = OPT.realism || {}, r = realismOf(s);
-  if (!R.file) return `<div class="field"><span class="label">Realism</span><span class="hint">Natural skin, with the MMH3 Realism Slider LoRA: put MMH3-Realism-V2.safetensors in models/loras (on RunPod, REALISM_LORA=true).</span></div>`;
-  return `<div class="field">
-      <span class="label">Realism</span>
-      <div class="lora ${r.on ? "" : "dim"}">
-        <button class="switch ${r.on ? "on" : ""}" data-act="toggleRealism" aria-label="${r.on ? "Switch off" : "Switch on"} Realism" aria-pressed="${r.on}"></button>
-        <div class="lora-body">
-          <span class="lora-name" title="${esc(R.file)}">${esc(loraStem(R.file))}</span>
-          <input type="range" min="${R.range[0]}" max="2" step="0.05" value="${r.strength}" data-input="realismStrength" aria-label="Strength of Realism">
-        </div>
-        <span class="lora-val" id="realismVal">${Number(r.strength).toFixed(2)}</span>
-      </div>
-      <span class="hint">Natural, un-airbrushed skin. It joins after the first steps, so the composition stays as it would be. ${R.strength} is the H3 editor's setting.</span>
-    </div>`;
-}
 function soundField(s) {
   const on = s.sound !== false;
   return `<div class="field">
@@ -2749,7 +2730,6 @@ function connect() {
     if (msg.type === "mmflow.clip" && msg.data?.clip) upsertClip(msg.data.clip);
     if (msg.type === "mmflow.queue") { state.queueStopped = !!msg.data?.stopped; renderFilters(); loadQueue(true); renderGrid(); }
     if (msg.type === "mmflow.loras") { if (LM.open) { XFER.fresh.add(msg.data?.file); pollLinks(); fetchLoras(false); } else api("GET", "loras").then((r) => { OPT.loras = r.loras; LM.sizes = r.sizes || {}; }).catch(() => {}); }
-    if (msg.type === "mmflow.prompts" && typeof PB !== "undefined" && PB.open && !PB.dirty) pbPollDrive();
     if (msg.type === "mmflow.refmods") {
       const j = msg.data?.job || {};
       loadRefmods().then(() => {
@@ -3617,7 +3597,6 @@ const ACT = {
   // Not installed: open the Models page at this tab's models.
   whyMissing: () => { say(missingWhy()); openModels(state.tab); },
   openModels: () => { showAppMenu(false); openModels(); },
-  openBuilder: () => { ACT.closePopups?.(); openBuilder(); },
   makeRefmod: () => openRefmodMaker(),
   menuRefmod: () => { const c = motionSource(closeMenu()); if (c) openRefmodMaker(c.id); },
   refmodSync: () => { RM.drive = { ...RM.drive, state: "syncing" }; render(); loadRefmods(true); },
@@ -3664,7 +3643,6 @@ const ACT = {
   },
   driveCancel: (id) => api("POST", `gdrive/${id}/cancel`).then((r) => driveJobs(r.jobs)).catch((e) => say(e.message)),
   toggleSound: () => { state.settings.sound = state.settings.sound === false; saveUi(); render(); },
-  toggleRealism: () => { const r = realismOf(state.settings); r.on = !r.on; saveUi(); render(); },
   swapThis: () => { const c = clipById(state.openId); if (c && c.status === "done" && c.file) openSwap(c); },
   menuSwap: () => { const id = closeMenu(); const c = clipById(id); if (c && c.status === "done" && c.file) openSwap(c); },
   swapMode: (id) => { SWAP.mode = id; drawSwap(); },
@@ -3969,8 +3947,7 @@ const ACT = {
     const model = tabOpt().models.some((m) => m.name === c.model) ? c.model : state.settings.model;
     Object.assign(state.settings, { model, steps: c.steps, res: c.res, aspect: c.aspect, seedMode: "random",
       loras: c.loras.map((l) => ({ id: l.name, name: l.name, strength: l.strength, on: true })) },
-      kindOf(c) === "image" ? { cfg: c.cfg } : { len: c.len, refmods: (c.refmods || []).filter((m) => RM.files.includes(m.file)),
-        realism: { on: !!c.realism, strength: c.realism || realismOf(state.settings).strength }, sound: !c.silent },
+      kindOf(c) === "image" ? { cfg: c.cfg } : { len: c.len, refmods: (c.refmods || []).filter((m) => RM.files.includes(m.file)), sound: !c.silent },
       { sampler: c.sampler || "", scheduler: c.scheduler || "" });
     if (kindOf(c) === "video") state.motion = c.motion && motionSource(c.motion.from) ? c.motion.from : null;
     if (c.motion?.method) state.motionMethod = c.motion.method;
@@ -4151,11 +4128,6 @@ const INPUT = {
     $("pill").textContent = summary(); saveUi();
   },
   len: (el) => { state.settings.len = Number(el.value); $("lenVal").textContent = el.value + " s"; $("pill").textContent = summary(); saveUi(); },
-  realismStrength: (el) => {
-    realismOf(state.settings).strength = Number(el.value);
-    $("realismVal").textContent = Number(el.value).toFixed(2);
-    saveUi();
-  },
   loraStrength: (el) => {
     const l = state.settings.loras.find((x) => x.id === el.dataset.id);
     l.strength = Number(el.value);
