@@ -1894,7 +1894,7 @@ async function makeRefmod(replace = false) {
 async function restartComfy() {
   const busy = state.clips.filter(isBusy).length;
   if (!(await askConfirm("Restart ComfyUI?", "It takes about half a minute; this page comes back by itself when it's up again."
-    + (busy ? ` The ${busy === 1 ? "render in the queue is" : busy + " renders in the queue are"} held${state.queueStopped ? ", and stay held until you start the queue" : ` and go${busy === 1 ? "es" : ""} back in line after the restart`}; one that was rendering starts again from the beginning.` : ""), "Restart"))) return;
+    + (busy ? ` The ${busy === 1 ? "render in the queue is" : busy + " renders in the queue are"} held: after the restart, Start queue puts ${busy === 1 ? "it" : "them"} back in line (one that was rendering starts again from the beginning).` : ""), "Restart"))) return;
   let r;
   try {
     r = await fetch("/mmflow/api/restart", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });

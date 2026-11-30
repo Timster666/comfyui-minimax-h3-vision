@@ -163,6 +163,6 @@ cut to the render's length.
   ComfyUI's queue and held; the rendering one finishes; new renders are held too) or start it (the held ones go back
   in, in their order). Replies `{"stopped", "count"}`. The project's `queueStopped` says which; `mmflow.queue`
   `{"stopped"}` is sent to everyone when it changes. A held clip is `status: "queued"` with `prompt_id: null`.
-  Held renders survive a ComfyUI restart; Restart ComfyUI holds them all (the rendering one too, which starts over)
-  and puts them back after, unless the queue is stopped.
-- `POST /mmflow/api/restart`: restart ComfyUI in place; Vision's renders in the queue are held and go back in after.
+  Held renders survive a ComfyUI restart: Restart ComfyUI holds them all (the rendering one too, which starts over),
+  and after any start with renders held the queue is stopped, so they wait for Start queue.
+- `POST /mmflow/api/restart`: restart ComfyUI in place; Vision's renders in the queue are held, and wait for Start queue after.
