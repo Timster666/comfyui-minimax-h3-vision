@@ -261,6 +261,8 @@ async function api(method, path, body) {
 }
 
 const ICON = {
+  eye: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  grip: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
   x: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   close: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   plus: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
@@ -351,7 +353,10 @@ function summary() {
 }
 
 function progressText(c) {
-  if (c.status === "queued") return "Waiting…";
+  if (c.status === "queued") {
+    const n = QUEUE.order.indexOf(c.id);
+    return n === 0 ? "Waiting · next" : n > 0 ? `Waiting · ${n + 1}${["st", "nd", "rd"][n] || "th"} in line` : "Waiting…";
+  }
   if (c.status === "failed") return "Render failed";
   if (!c.step) return c.enhance ? "Enhancing the prompt, loading the model…" : "Loading the model…";
   if (c.step >= c.steps) return kindOf(c) === "image" ? "Finishing the image…" : "Finishing the video…";
@@ -510,7 +515,8 @@ function renderGrid() {
       : state.loadError ? `The MiniMax H3 Vision server answered with an error, so nothing could be loaded. Trying again…<br><span class="fail-why">${esc(state.loadError.slice(0, 300))}</span>` : "Loading…"}</div>`;
     return;
   }
-  patchGrid(grid, clips.map((c) => [c.id, kindOf(c) === "image" ? imageTile(c) : videoTile(c)]));
+  loadQueue();
+  patchGrid(grid, inQueueOrder(clips).map((c) => [c.id, kindOf(c) === "image" ? imageTile(c) : videoTile(c)]));
   // A kept tile's progress (Waiting… → Loading the model… → Step n of m) is brought up to date here.
   clips.forEach((c) => {
     if (!isBusy(c)) return;
@@ -545,6 +551,73 @@ function patchGrid(grid, tiles) {
   nodes.forEach((n, i) => { if (grid.children[i] !== n) grid.insertBefore(n, grid.children[i] || null); });
 }
 
+// A waiting or rendering tile: the eye opens its prompt and settings, the grip drags a waiting one to another place
+// in the queue, and its references are shown small (hover for a bigger look, as in the prompt bar).
+const QUEUE = { order: [], key: "" };
+function queueBits(c) {
+  const refs = (c.pictures || []).map((p) => state.refs.find((r) => r.id === p.id)).filter(Boolean);
+  const moves = c.status === "queued" && QUEUE.order.length > 1 && QUEUE.order.includes(c.id);
+  return `<span class="q-tools">
+      ${moves ? `<button class="q-btn q-grip" draggable="true" data-queue-drag="${c.id}" title="Drag onto another waiting one to swap places in the queue" aria-label="Move in the queue">${ICON.grip}</button>` : ""}
+      <button class="q-btn" data-act="open" data-id="${c.id}" title="See the prompt and settings" aria-label="See the prompt and settings">${ICON.eye}</button>
+    </span>${refs.length ? `<span class="q-refs">${refs.map((r) => `<span class="ref-pic q-ref" ${isVideoRef(r) ? `data-hover-video="${r.video}"` : ""}><img src="${r.img}" alt="" draggable="false"></span>`).join("")}</span>` : ""}`;
+}
+// The waiting clips' place in line, from the server, fetched again when the set of waiting clips changes.
+async function loadQueue(force = false) {
+  const waiting = state.clips.filter((c) => c.status === "queued").map((c) => c.id).sort().join(",");
+  if (!force && waiting === QUEUE.key) return;
+  QUEUE.key = waiting;
+  if (!waiting) { QUEUE.order = []; return; }
+  try { QUEUE.order = (await api("GET", "queue")).order; } catch { return; }
+  renderGrid();
+}
+// Waiting tiles stand in the grid in queue order (the last to run first, like the newest-first gallery), in the
+// places the waiting tiles hold.
+function inQueueOrder(clips) {
+  const at = clips.map((c, i) => (QUEUE.order.includes(c.id) ? i : -1)).filter((i) => i >= 0);
+  const sorted = at.map((i) => clips[i]).sort((a, b) => QUEUE.order.indexOf(b.id) - QUEUE.order.indexOf(a.id));
+  const out = clips.slice();
+  at.forEach((i, k) => { out[i] = sorted[k]; });
+  return out;
+}
+document.addEventListener("dragstart", (e) => {
+  const grip = e.target.closest?.("[data-queue-drag]");
+  if (!grip) return;
+  e.dataTransfer.setData("application/x-mmvision-queue", grip.dataset.queueDrag);
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setDragImage(grip.closest(".tile"), 40, 40);
+}, true);
+const queueTarget = (e) => {
+  if (!e.dataTransfer.types.includes("application/x-mmvision-queue")) return null;
+  const tile = e.target.closest?.(".tile[data-clip]");
+  return tile && QUEUE.order.includes(tile.dataset.clip) ? tile : null;
+};
+document.addEventListener("dragover", (e) => {
+  document.querySelectorAll(".tile.q-target").forEach((t) => t.classList.remove("q-target"));
+  const tile = queueTarget(e);
+  if (!tile) return;
+  e.preventDefault();
+  tile.classList.add("q-target");
+});
+document.addEventListener("drop", async (e) => {
+  const tile = queueTarget(e);
+  document.querySelectorAll(".tile.q-target").forEach((t) => t.classList.remove("q-target"));
+  if (!tile) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const from = e.dataTransfer.getData("application/x-mmvision-queue"), to = tile.dataset.clip;
+  if (!from || from === to) return;
+  // The dragged one takes the other's place in line.
+  const order = QUEUE.order.filter((id) => id !== from);
+  order.splice(QUEUE.order.indexOf(to), 0, from);
+  try {
+    QUEUE.order = (await api("POST", "queue", { order })).order;
+    renderGrid();
+    const n = QUEUE.order.indexOf(from);
+    say(n === 0 ? "It runs next." : `It's ${n + 1}${["st", "nd", "rd"][n] || "th"} in line now.`);
+  } catch (error) { say(error.message); }
+}, true);
+
 // A video in the grid.
 function videoTile(c) {
   const busy = isBusy(c), failed = c.status === "failed";
@@ -552,7 +625,7 @@ function videoTile(c) {
       <div class="frame">
         <span class="pic" style="${picStyle(c.aspect, toneOf(c.id))}">${busy && c.preview ? liveVideo(c) : c.file ? `<video src="${clipUrl(c)}" muted loop playsinline preload="metadata"></video>` : ""}</span>
         <button class="tile-hit" data-act="open" data-id="${c.id}" aria-label="Open clip: ${esc(c.prompt)}"></button>
-        ${busy ? `<span class="busy ${c.preview ? "has-live" : ""}"><span data-progtext="${c.id}">${progressText(c)}</span><span class="track"><span class="fill" data-prog="${c.id}" style="width:${barWidth(c)}"></span></span>
+        ${busy ? `<span class="busy ${c.preview ? "has-live" : ""}">${queueBits(c)}<span data-progtext="${c.id}">${progressText(c)}</span><span class="track"><span class="fill" data-prog="${c.id}" style="width:${barWidth(c)}"></span></span>
           <button class="cancel" data-act="cancel" data-id="${c.id}">Cancel</button></span>` : ""}
         ${failed ? `<span class="busy failed"><span>Render failed</span><span class="fail-why">${esc(c.error || "")}</span>
           <button class="cancel" data-act="deleteClip" data-id="${c.id}">Remove</button></span>` : ""}
@@ -573,7 +646,7 @@ function imageTile(c) {
       <div class="frame">
         <span class="pic" style="${picStyle(shapeOf(c), toneOf(c.id))}">${picture}</span>
         <button class="tile-hit" data-act="open" data-id="${c.id}" aria-label="Open image: ${esc(c.prompt)}"></button>
-        ${busy ? `<span class="busy ${c.preview ? "has-live" : ""}"><span data-progtext="${c.id}">${progressText(c)}</span><span class="track"><span class="fill" data-prog="${c.id}" style="width:${barWidth(c)}"></span></span>
+        ${busy ? `<span class="busy ${c.preview ? "has-live" : ""}">${queueBits(c)}<span data-progtext="${c.id}">${progressText(c)}</span><span class="track"><span class="fill" data-prog="${c.id}" style="width:${barWidth(c)}"></span></span>
           <button class="cancel" data-act="cancel" data-id="${c.id}">Cancel</button></span>` : ""}
         ${failed ? `<span class="busy failed"><span>Render failed</span><span class="fail-why">${esc(c.error || "")}</span>
           <button class="cancel" data-act="deleteClip" data-id="${c.id}">Remove</button></span>` : ""}
@@ -4671,10 +4744,13 @@ document.addEventListener("mouseover", (e) => {
     const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1.5;
     // Klein's slots get a big view (up to 560 px), below the top bar.
     const big = pic.classList.contains("slot-pic");
-    const h = Math.min(big ? 560 : 300, box.top - (big ? belowTop() + 12 : 24)), w = Math.min(big ? 760 : 420, h * ratio, innerWidth - 24);
+    // Above it; below it when there's more room there (a waiting tile near the top of the gallery).
+    const above = box.top - (big ? belowTop() + 12 : 24), below = innerHeight - box.bottom - 24;
+    const under = !big && below > above;
+    const h = Math.min(big ? 560 : 300, under ? below : above), w = Math.min(big ? 760 : 420, h * ratio, innerWidth - 24);
     peek.style.width = w + "px"; peek.style.height = w / ratio + "px";
     peek.style.left = Math.max(12, Math.min(innerWidth - w - 12, box.left + box.width / 2 - w / 2)) + "px";
-    peek.style.top = box.top - w / ratio - 12 + "px";
+    peek.style.top = (under ? box.bottom + 12 : box.top - w / ratio - 12) + "px";
     peek.hidden = false;
     const video = pic.dataset.hoverVideo;
     if (video && peekVideo.getAttribute("src") !== video) {

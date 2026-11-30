@@ -1,6 +1,7 @@
 """Talking to ComfyUI's own queue from inside ComfyUI: send a graph, see what is running,
 read a finished job, and stop one. Used for MOSS-Image renders (and for following any render)."""
 
+import heapq
 import json
 
 
@@ -60,6 +61,30 @@ def queue_state():
 
     running, queued = PromptServer.instance.prompt_queue.get_current_queue()
     return {entry[1] for entry in running}, {entry[1] for entry in queued}
+
+
+def waiting_order():
+    """The prompt ids waiting in ComfyUI's queue, the next to run first."""
+    from server import PromptServer
+
+    _, queued = PromptServer.instance.prompt_queue.get_current_queue_volatile()
+    return [entry[1] for entry in sorted(queued, key=lambda entry: entry[0])]
+
+
+def reorder(prompt_ids):
+    """Run these waiting prompts in this order. They swap their places in the queue among themselves; anything else
+    waiting keeps its place. A prompt that isn't waiting any more is left out."""
+    from server import PromptServer
+
+    queue = PromptServer.instance.prompt_queue
+    with queue.mutex:
+        items = {item[1]: item for item in queue.queue}
+        ids = [i for i in prompt_ids if i in items]
+        numbers = sorted(items[i][0] for i in ids)
+        moved = {i: (number,) + items[i][1:] for i, number in zip(ids, numbers)}
+        queue.queue[:] = [moved.get(item[1], item) for item in queue.queue]
+        heapq.heapify(queue.queue)
+    PromptServer.instance.queue_updated()
 
 
 def history(prompt_id):

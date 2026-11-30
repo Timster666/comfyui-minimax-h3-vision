@@ -155,5 +155,8 @@ cut to the render's length.
 - `POST /mmflow/api/preview`: the same body as generate; replies with what H3 would get (prompt texts, pictures,
   reference videos, model files) without rendering.
 - `GET /mmflow/api/loras`: the LoRA list again (after adding one).
+- `GET /mmflow/api/queue`: `{"order": [clip ids]}`, the waiting clips, the next to run first.
+  `POST /mmflow/api/queue` `{"order": [clip ids]}`: run those waiting clips in that order (they swap places among
+  themselves in ComfyUI's queue; anything else waiting keeps its place). Replies with the new order.
 - `POST /mmflow/api/restart`: restart ComfyUI in place; `409 {"busy": n}` while renders are running or queued, unless
   `{"force": true}`.
