@@ -64,6 +64,7 @@ const state = {
   motionPeople: [],          // Motion's picked people: [{x, y, picture}], painted in PEOPLE_COLORS' order
   motionExtra: "",           // instructions added to the end of the prompt Vision writes for them
   motionDmd: true,           // a model that isn't a turbo gets the DMD 8-step turbo LoRA; off: its own Steps
+  enhance: { on: false, frames: 2, sharpen: "light" },   // Enhance on each new video (the prompt bar's button)
   motionMarks: false,        // whether SAM 3.1 is here to mark them
   motionTurbo: {},           // per model id that Motion can use: whether it runs its own way (a turbo build)
   pickingMotion: false,      // the next video clicked in the gallery becomes Motion from
@@ -172,10 +173,69 @@ function refsFacts(c) {
         ${r ? `<span class="ref-fact-pic" style="background:${r.tone}"><img src="${r.img}" alt=""></span>` : `<span class="ref-fact-pic missing" title="Not in Add image here">?</span>`}
         <span><b>${tag} ${++n[tag]}</b> <span class="ref-fact-name" title="${esc(file)} · @${esc(p.name)}">${esc(file)}</span></span></li>`;
   });
+  if (c.enhance && c.enhance.from) {
+    const src = state.clips.find((x) => x.id === c.enhance.from);
+    rows.push(`<li class="ref-fact"><span class="ref-fact-pic">${ICON.play || "▶"}</span>
+      <span><b>Enhanced from</b> <span class="ref-fact-name">${esc(src ? src.imported || src.prompt || "a video in the gallery" : "a video that isn't here")}</span></span></li>`);
+  }
   const from = c.motion && c.motion.from ? state.clips.find((x) => x.id === c.motion.from) : null;
   if (c.motion && c.motion.from) rows.push(`<li class="ref-fact"><span class="ref-fact-pic">${ICON.play || "▶"}</span>
       <span><b>Motion from</b> <span class="ref-fact-name">${esc(from ? from.imported || from.prompt || "a video in the gallery" : "a video that isn't here")}</span></span></li>`);
   return rows.length ? `<div class="field"><span class="label">References</span><ul class="ref-facts">${rows.join("")}</ul></div>` : "";
+}
+
+// Enhance: smoother motion (RIFE frame interpolation) and a light sharpen. The prompt bar's button switches it on
+// for each new video (with the settings from its ▾); a video's menu has Enhance… for one that's done.
+const ENH = { status: null, clip: null, pick: null };
+const enhanceText = (o) => [o.frames > 1 ? (o.frames * 24) + " fps" : "", o.sharpen !== "off" ? "sharpened (" + o.sharpen + ")" : ""].filter(Boolean).join(", ") || "as they are";
+async function loadEnhance() {
+  try { ENH.status = await api("GET", "enhance"); } catch { ENH.status = null; }
+  renderEnhanceBtn();
+}
+function renderEnhanceBtn() {
+  $("enhanceWrap").hidden = state.tab !== "video";
+  $("enhanceBtn").classList.toggle("on", !!state.enhance.on);
+  $("enhanceBtn").setAttribute("aria-pressed", String(!!state.enhance.on));
+  $("enhanceBtn").title = state.enhance.on ? `Enhance is on: each new video comes out ${enhanceText(state.enhance)}. Click to switch off.` : "Enhance each new video: smoother motion and a light sharpen";
+}
+function openEnhance(clipId) {
+  ENH.clip = clipId;
+  ENH.pick = { frames: state.enhance.frames, sharpen: state.enhance.sharpen };
+  const st = ENH.status || { frames: { 1: "Off", 2: "2× · 48 fps", 3: "3× · 72 fps" }, sharpen: ["off", "light", "medium", "strong"] };
+  const c = clipId ? clipById(clipId) : null;
+  const fps = c?.fps || 24;
+  $("enTitle").textContent = c ? "Enhance this video" : "Enhance";
+  $("enSub").textContent = c ? "A new video next to this one: smoother and sharper, with the same sound." : "Smoother motion and a light sharpen on each new video, in the same render. The sound stays as it is.";
+  $("enOnRow").hidden = !!c;
+  $("enOn").checked = !!state.enhance.on;
+  $("enFrames").innerHTML = Object.entries(st.frames).map(([n, label]) => `<label><input type="radio" name="enFrames" value="${n}" ${Number(n) === ENH.pick.frames ? "checked" : ""} ${Number(n) > 1 && !st.model ? "disabled" : ""}>${c && Number(n) > 1 ? `${n}× · ${Math.round(fps * n)} fps` : esc(label)}</label>`).join("");
+  $("enSharpen").innerHTML = st.sharpen.map((k) => `<label><input type="radio" name="enSharpen" value="${k}" ${k === ENH.pick.sharpen ? "checked" : ""}>${k[0].toUpperCase() + k.slice(1)}</label>`).join("");
+  $("enWhy").hidden = !!st.model; $("enWhy").textContent = st.why || "";
+  if (!st.model && ENH.pick.frames > 1) { ENH.pick.frames = 1; $("enFrames").querySelector("input[value='1']").checked = true; }
+  $("enGo").textContent = c ? "Enhance" : "Done";
+  $("enCancel").hidden = !c;
+  $("enFootHint").textContent = c ? "It's queued like a render and takes seconds to a minute." : "";
+  $("enhanceModal").hidden = false;
+}
+$("enhanceModal").addEventListener("change", (e) => {
+  if (e.target.name === "enFrames") ENH.pick.frames = Number(e.target.value);
+  if (e.target.name === "enSharpen") ENH.pick.sharpen = e.target.value;
+  if (!ENH.clip) {
+    // From the prompt bar, the choices are the settings: kept at once.
+    if (e.target.id === "enOn") state.enhance.on = e.target.checked;
+    Object.assign(state.enhance, ENH.pick);
+    if (state.enhance.frames === 1 && state.enhance.sharpen === "off") state.enhance.on = false, $("enOn").checked = false;
+    saveUi(); renderEnhanceBtn(); $("pill").textContent = summary();
+  }
+});
+async function enhanceGo() {
+  if (!ENH.clip) { $("enhanceModal").hidden = true; return; }
+  try {
+    const r = await api("POST", `clips/${ENH.clip}/enhance`, ENH.pick);
+    upsertClip(r.clip);
+    $("enhanceModal").hidden = true;
+    say("Enhancing: the new video is next to this one.");
+  } catch (error) { say(error.message); }
 }
 
 // A render's time: 47 s, 3 min 12 s, 1 h 4 min.
@@ -347,9 +407,10 @@ function summary() {
   if (!isImage() && state.motion && motionSource(state.motion))
     return ["Motion from a video (" + ({ tara: "TARA", guide: "v1.0", swap: "Character Swap" })[motionMethodNow()] + ")", modelOf(s.model)?.scheduler === "hyperflow" ? model + " (can't do Motion: pick another model)" : model,
       ...(state.motionTurbo[modelOf(s.model)?.id] === false ? [(state.motionDmd ? 8 : s.steps) + " steps"] : []), mpText(s.res), "the video's shape and length", s.seedMode === "fixed" ? "Seed " + s.seed : "Random seed",
-      n + (n === 1 ? " LoRA" : " LoRAs"), ...(s.sound === false ? ["No sound"] : [])].join(" · ");
+      n + (n === 1 ? " LoRA" : " LoRAs"), ...(s.sound === false ? ["No sound"] : []), ...(state.enhance.on ? ["Enhance"] : [])].join(" · ");
   return [model, s.steps + " steps", ...(isImage() ? ["Guidance " + s.cfg] : []), mpText(s.res), s.aspect, ...(isImage() ? [] : [s.len + " s"]),
-    s.seedMode === "fixed" ? "Seed " + s.seed : "Random seed", n + (n === 1 ? " LoRA" : " LoRAs"), ...(!isImage() && s.sound === false ? ["No sound"] : [])].join(" · ");
+    s.seedMode === "fixed" ? "Seed " + s.seed : "Random seed", n + (n === 1 ? " LoRA" : " LoRAs"), ...(!isImage() && s.sound === false ? ["No sound"] : []),
+    ...(state.tab === "video" && state.enhance.on ? ["Enhance"] : [])].join(" · ");
 }
 
 function progressText(c) {
@@ -385,7 +446,7 @@ function saveUi() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     state.drafts[draftKey()] = state.prompt;
-    api("PUT", "ui", { settings: state.videoSettings, imageSettings: state.imageSettings, attached: state.attached, motion: state.motion, motionMethod: state.motionMethod, motionPeople: state.motionPeople, motionExtra: state.motionExtra, motionDmd: state.motionDmd, perRow: state.perRow,
+    api("PUT", "ui", { settings: state.videoSettings, imageSettings: state.imageSettings, attached: state.attached, motion: state.motion, motionMethod: state.motionMethod, motionPeople: state.motionPeople, motionExtra: state.motionExtra, motionDmd: state.motionDmd, enhance: state.enhance, perRow: state.perRow,
       prompt: state.drafts.video, imagePrompt: state.drafts.image, imageNegative: state.negative, negativeOpen: state.negativeOpen,
       kleinSettings: state.kleinSettings, kleinPrompt: state.drafts.klein, kleinSlots: state.kleinSlots,
       kleinMode: state.kleinMode, kleinSwapSlots: state.kleinSwapSlots, kleinSwapPrompt: state.drafts.kleinSwap, kleinSwapMask: state.kleinSwapMask,
@@ -405,6 +466,7 @@ function render() {
   if (state.view === "gallery") { $("pv")?.pause(); shownClip = null; }
   $("gallery").hidden = !inGallery;
   $("dock").hidden = !inGallery;
+  renderEnhanceBtn();
   if (editing) {
     $("clipView").hidden = true;
     $("scrim").hidden = true;
@@ -2395,7 +2457,8 @@ function renderClipSide(c) {
       <dt>Resolution</dt><dd>${mpText(c.res)} (${c.width}×${c.height})</dd>
       <dt>Aspect</dt><dd>${c.aspect}</dd>
       <dt>Length</dt><dd>${c.len} s · ${snapFrames(c.len)} frames</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.took ? `
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.enhance ? `
+      <dt>Enhance</dt><dd>${c.enhance.frames > 1 ? c.enhance.frames + "× · " + (c.fps || c.enhance.frames * 24) + " fps" : "Same frame rate"}${c.enhance.sharpen !== "off" ? ", sharpen " + c.enhance.sharpen : ""}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
       ${samplingFacts(c)}
@@ -2439,7 +2502,8 @@ function renderImageSide(c) {
       <dt>Guidance</dt><dd>${Number(c.cfg).toFixed(1)}</dd>
       <dt>Resolution</dt><dd>${mpText(c.res)} (${c.width}×${c.height})</dd>
       <dt>Aspect</dt><dd>${c.edit ? "The picture's shape" : c.aspect}</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.took ? `
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.enhance ? `
+      <dt>Enhance</dt><dd>${c.enhance.frames > 1 ? c.enhance.frames + "× · " + (c.fps || c.enhance.frames * 24) + " fps" : "Same frame rate"}${c.enhance.sharpen !== "off" ? ", sharpen " + c.enhance.sharpen : ""}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
       ${samplingFacts(c)}
@@ -2499,7 +2563,8 @@ function renderKleinSide(c) {
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Guidance</dt><dd>${Number(c.cfg).toFixed(1)}</dd>
       <dt>Size</dt><dd>${c.size && c.size !== "match" ? esc(c.size) : swap ? "Match the body" : "Match image 1"} · ${c.width}×${c.height} (${mpText(c.res)})</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.took ? `
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.enhance ? `
+      <dt>Enhance</dt><dd>${c.enhance.frames > 1 ? c.enhance.frames + "× · " + (c.fps || c.enhance.frames * 24) + " fps" : "Same frame rate"}${c.enhance.sharpen !== "off" ? ", sharpen " + c.enhance.sharpen : ""}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
     </dl>
@@ -2551,7 +2616,8 @@ function renderPrunaSide(c) {
       <dt>Enhance</dt><dd>${c.enhance ? "On" : "Off"}</dd>
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Size</dt><dd>${sheet ? "Sheet" : c.size && c.size !== "match" ? esc(c.size) : list[0] ? "Match picture 1" : "1:1"} · ${c.width}×${c.height} (${mpText(c.res)})</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.took ? `
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.enhance ? `
+      <dt>Enhance</dt><dd>${c.enhance.frames > 1 ? c.enhance.frames + "× · " + (c.fps || c.enhance.frames * 24) + " fps" : "Same frame rate"}${c.enhance.sharpen !== "off" ? ", sharpen " + c.enhance.sharpen : ""}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
     </dl>
@@ -2786,6 +2852,7 @@ function generateBody() {
     motion: state.tab === "video" && state.motion && motionSource(state.motion) ? state.motion : undefined,
     motionMethod: motionMethodNow(),
     motionDmd: state.motionDmd,
+    enhance: state.enhance,
     motionPeople: state.tab === "video" && state.motion && motionSource(state.motion) && state.motionPeople.length ? state.motionPeople : undefined,
     motionExtra: state.motionPeople.length && state.motionExtra.trim() ? state.motionExtra.trim() : undefined } };
 }
@@ -2938,6 +3005,7 @@ function openMenu(id, x, y) {
       : `<button role="menuitem" data-act="menuAddToEdit" ${c.status === "done" && c.file ? "" : 'aria-disabled="true" class="off"'}>${ICON.edit}Add to edit</button>`) : ""}${kindOf(c) === "video" ? `
     <button role="menuitem" data-act="menuUseMotion" ${c.status === "done" && c.file ? "" : 'aria-disabled="true" class="off"'} title="Make a new video with this one's motion: your pictures and prompt say who performs it">${ICON.swap}Use its motion</button>
     <button role="menuitem" data-act="menuSwap" ${c.status === "done" && c.file ? "" : 'aria-disabled="true" class="off"'} title="Put the person from a picture into this video, with its motion and sound">${ICON.swap}Swap character…</button>
+    <button role="menuitem" data-act="menuEnhance" ${c.status === "done" && c.file ? "" : 'aria-disabled="true" class="off"'} title="Smoother motion and a light sharpen, as a new video">${ICON.plus}Enhance…</button>
     <button role="menuitem" data-act="menuRefmod" ${c.status === "done" && c.file && RM.installed ? "" : 'aria-disabled="true" class="off"'} title="${RM.installed ? "Save this video's style, look or motion as a RefMod, to use in other videos" : "RefMods need the ComfyUI-MiniMaxH3Mod node pack: on RunPod, set ENABLE_REFMOD=true."}">${ICON.plus}Make a RefMod from it…</button>
     <button role="menuitem" data-act="menuFaces" ${c.status === "done" && c.file ? "" : 'aria-disabled="true" class="off"'} title="${esc(FACES.why || "Re-render small faces up close and put them back, as a new clip")}">${ICON.face}Refine faces…</button>` : ""}
 ${plainVideo(c) ? "" : `
@@ -3602,6 +3670,16 @@ const ACT = {
   refmodSync: () => { RM.drive = { ...RM.drive, state: "syncing" }; render(); loadRefmods(true); },
   rmGo: () => makeRefmod(),
   rmClose: () => { $("refmodModal").hidden = true; },
+  enhanceSwitch: () => {
+    if (!state.enhance.on && ENH.status && !ENH.status.model && state.enhance.frames > 1) { openEnhance(null); return; }
+    state.enhance.on = !state.enhance.on;
+    saveUi(); renderEnhanceBtn(); $("pill").textContent = summary();
+    say(state.enhance.on ? `Enhance is on: new videos come out ${enhanceText(state.enhance)}.` : "Enhance is off.");
+  },
+  openEnhance: () => openEnhance(null),
+  menuEnhance: () => { const c = clipById(closeMenu()); if (c) openEnhance(c.id); },
+  enhanceClose: () => { $("enhanceModal").hidden = true; },
+  enhanceGo: () => enhanceGo(),
   removeRefmod: (file) => { const s = state.videoSettings; s.refmods = (s.refmods || []).filter((m) => m.file !== file); render(); saveUi(); },
   toggleSent: () => { if (SENT.pinned) hideSent(true); else { SENT.key = ""; showSent(true); } },
   copySent: () => { const t = [...document.querySelectorAll("#sentBox .sent-text")].map((x) => x.textContent).join("\n\n"); copyText(t, () => say("Copied what the model gets.")); },
@@ -4726,6 +4804,7 @@ async function load(first = true) {
     if (first) {
       driveStatus();
       loadRefmods();
+      loadEnhance();
       loadFaces();
       loadMotionStatus().then(render);
       const ui = data.ui || {};
@@ -4793,6 +4872,7 @@ async function load(first = true) {
       state.motionPeople = state.motion && Array.isArray(ui.motionPeople) ? ui.motionPeople : [];
       state.motionExtra = typeof ui.motionExtra === "string" ? ui.motionExtra : "";
       state.motionDmd = ui.motionDmd !== false;
+      if (ui.enhance && typeof ui.enhance === "object") state.enhance = { ...state.enhance, ...ui.enhance };
       state.perRow = ui.perRow || 3;
       state.prompt = state.drafts[state.tab];
       state.caret = state.prompt.length;

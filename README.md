@@ -46,6 +46,12 @@ Drive set up, RefMods are kept in a `refmods` folder in the Drive folder too: th
 first time the Video settings look at RefMods after ComfyUI starts, a new one is uploaded when it's made, and
 **Sync now** copies both ways. Nothing is deleted on either side.
 
+**Enhance** (the ✦ Enhance button in the prompt bar, with its settings under ▾, and Enhance… in a video's menu):
+smoother motion with ComfyUI's own frame interpolation (RIFE 4.26 from Comfy-Org/frame_interpolation, 2× = 48 fps or
+3× = 72 fps; the frames H3 made stay as they are) and a light sharpen (ComfyUI's ImageSharpen). On, it runs in the
+same job after the decode; from the menu, a finished video becomes a new one next to it. The sound is kept. The model
+is on the Models page (on RunPod `ENABLE_ENHANCE=true`); sharpening needs nothing.
+
 **Swap character** (with Alissonerdx's [Character Swap v1.1 and Head Swap v1.0](https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI)
 LoRAs, drbaph's DMD 8-step turbo LoRA and MiniMax H3's own ref2va model; BiRefNet optional; on RunPod `ENABLE_SWAP=true`):
 a finished or imported video's ⋯ menu › **Swap character…** puts the person from a picture into the video, keeping its

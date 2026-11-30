@@ -643,6 +643,16 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
 .fc-pic { background: none; border: 0; padding: 0; }
 .fc-pic.on img { border-color: var(--accent); }
 .fc-pic span { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.enhance-wrap { display: inline-flex; }
+.enhance-wrap[hidden] { display: none; }
+.enhance-pill { display: inline-flex; align-items: center; gap: 7px; border-top-right-radius: 0; border-bottom-right-radius: 0; padding-right: 12px; }
+.enhance-more { border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 0 10px; border-left: 1px solid rgba(0,0,0,.35); }
+.enhance-pill.on, .enhance-pill.on + .enhance-more { background: #3a2f1d; color: var(--accent-text); }
+.en-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.en-choices label { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 13px; cursor: pointer; color: var(--text-soft); }
+.en-choices label:has(input:checked) { border-color: var(--accent); color: var(--accent-text); background: #3a2f1d; }
+.en-choices label:has(input:disabled) { opacity: .45; cursor: default; }
+.en-choices input { position: absolute; opacity: 0; pointer-events: none; }
 .rm-mode { font-size: 13.5px; color: var(--text-soft); display: flex; align-items: center; gap: 6px; }
 .lm.drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .lm.drop .lm-list { opacity: .4; }
@@ -917,6 +927,12 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
             <div class="sent-box" id="sentBox" role="dialog" aria-label="What the model gets" hidden></div>
           </span>
+          <span class="enhance-wrap" id="enhanceWrap">
+            <button class="pill enhance-pill" id="enhanceBtn" data-act="enhanceSwitch" aria-pressed="false" title="Enhance each new video: smoother motion and a light sharpen">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>Enhance</button>
+            <button class="pill enhance-more" data-act="openEnhance" aria-label="Enhance settings" title="Enhance settings">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          </span>
           <button class="pill" id="pill" data-act="toggleSettings" aria-expanded="false"></button>
           <button class="go" data-act="generate" aria-label="Generate">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -952,6 +968,26 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
     </div>
     <div class="lm-foot"><span class="lm-hint">Made in ComfyUI's queue with H3's video VAE, then listed under RefMods in the Video settings.</span>
       <button class="btn" data-act="rmClose">Cancel</button><button class="btn primary" id="rmGo" data-act="rmGo">Make RefMod</button></div>
+  </div>
+</div>
+<div class="lm-scrim" id="enhanceModal" hidden>
+  <div class="lm rm" role="dialog" aria-modal="true" aria-labelledby="enTitle">
+    <div class="lm-head">
+      <div><h2 id="enTitle">Enhance</h2><div class="lm-count" id="enSub">Smoother motion and a light sharpen, after the render. The sound stays as it is.</div></div>
+      <button class="lm-close" data-act="enhanceClose" aria-label="Close">×</button>
+    </div>
+    <div class="rm-body">
+      <label class="rm-mode en-on" id="enOnRow"><input type="checkbox" id="enOn"> <span><b>Enhance each new video</b> · the same as the Enhance button in the prompt bar</span></label>
+      <div class="rm-field"><span class="label">Smoother motion</span>
+        <div class="en-choices" id="enFrames"></div>
+        <span class="hint">Frame interpolation (RIFE): new frames between H3's, so motion looks smoother. The frames H3 made stay as they are; fast motion can blur a little in the new ones.</span>
+        <span class="hint bad-hint" id="enWhy" hidden></span></div>
+      <div class="rm-field"><span class="label">Sharpen</span>
+        <div class="en-choices" id="enSharpen"></div>
+        <span class="hint">Brings out fine detail. Strong can show edges and grain.</span></div>
+    </div>
+    <div class="lm-foot"><span class="lm-hint" id="enFootHint"></span>
+      <button class="btn" data-act="enhanceClose" id="enCancel">Cancel</button><button class="btn primary" id="enGo" data-act="enhanceGo">Done</button></div>
   </div>
 </div>
 <div class="lm-scrim" id="peopleModal" hidden>

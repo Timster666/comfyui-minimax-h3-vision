@@ -29,7 +29,7 @@ import uuid
 
 from aiohttp import web
 
-from . import clip_info, comfy_link, edit_media, edit_project, face_refine, gdrive, swap, refmod_bridge, h3_graph, klein_bridge, lora_in, model_store, moss_bridge, ph3_bridge
+from . import clip_info, comfy_link, edit_media, edit_project, enhance, face_refine, gdrive, swap, refmod_bridge, h3_graph, klein_bridge, lora_in, model_store, moss_bridge, ph3_bridge
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP_DIR = os.path.join(HERE, "app")
@@ -73,6 +73,7 @@ DEFAULT_UI = {
     "motionPeople": [],       # its picked people: [{x, y, picture}] on the video's first frame
     "motionExtra": "",        # instructions added to the end of the prompt Vision writes for them
     "motionDmd": True,        # a model that isn't a turbo gets the DMD 8-step turbo LoRA (the author's way); off: its own steps
+    "enhance": {"on": False, "frames": 2, "sharpen": "light"},   # Enhance on each new video (the prompt bar's switch)
     "settings": {"model": "HyperFlow H3 Flash", "steps": 6, "res": 0.6, "aspect": "16:9", "len": 5,
                  "seedMode": "random", "seed": 48213, "loras": []},
     "imageSettings": {"model": "MOSS-Image SFT (INT8)", "steps": 50, "cfg": 3.0, "res": 1.0, "aspect": "1:1",
@@ -994,6 +995,11 @@ async def generate(request):
             clip["refmods"] = refmods
         if s.get("sound") is False:
             clip["silent"] = True
+        if (body.get("enhance") or {}).get("on"):
+            try:
+                clip["enhance"] = enhance.clean(body["enhance"])
+            except ValueError as error:
+                raise web.HTTPBadRequest(text=str(error))
         # The pictures it uses, so a project export finds them even after a rename.
         clip["refs"] = ([dict(p) for p in pictures] if pictures is not None
                         else [{"id": i["id"], "name": i["name"]} for i in edit_project.refs_of(clip, images)])
@@ -1052,6 +1058,8 @@ async def generate(request):
         if clip.get("silent"):
             # Saved without sound: H3 still makes its audio with the picture, it just isn't kept.
             graph["18"]["inputs"].pop("audio", None)
+        if clip.get("enhance"):
+            clip["fps"] = enhance.apply(graph, clip["enhance"])
         clip["prompt_id"] = await queue(graph, clip_info.extra_data(clip), body.get("client_id"))
     except h3_graph.Missing as error:
         raise web.HTTPBadRequest(text=str(error))
@@ -1756,6 +1764,46 @@ async def faces(request):
     return web.json_response({"clip": clip})
 
 
+async def enhance_route(request):
+    """GET /enhance: whether smoother motion can run here (the model), and the choices. POST /clips/{id}/enhance
+    {frames, sharpen}: a finished video, smoother and/or sharper, as a new clip."""
+    if request.method == "GET":
+        return web.json_response(enhance.status())
+    body = await request.json()
+    try:
+        opts = enhance.clean(body)
+    except ValueError as error:
+        raise web.HTTPBadRequest(text=str(error))
+    async with _lock:
+        data = read_project()
+        source = next((c for c in data["clips"] if c["id"] == request.match_info["id"]), None)
+    if not source or source.get("kind", "video") != "video" or source.get("status") != "done" or not source.get("file"):
+        raise web.HTTPBadRequest(text="Only a finished video can be enhanced.")
+    path = clip_path(source)
+    if not os.path.isfile(path):
+        raise web.HTTPBadRequest(text="The video file of that clip is gone.")
+    fps = enhance.frame_rate(path, float(source.get("fps") or h3_graph.FPS))
+    clip = {k: v for k, v in source.items() if k not in ("prompt_id", "error", "took", "preview")}
+    clip.update({"id": "c" + uuid.uuid4().hex[:10], "status": "queued", "step": 0, "steps": 1, "file": None,
+                 "subfolder": ROOT + "/clips", "starred": False, "created": time.time(),
+                 "enhance": dict(opts, **{"from": source["id"]}), "fps": fps * opts["frames"]})
+    try:
+        graph = enhance.build("%s/%s" % (source.get("subfolder") or ROOT + "/clips", source["file"]), opts,
+                              clip_info.file_stem(clip) + "_enhanced", face_refine.has_audio(path) and not source.get("silent"), fps)
+        clip["prompt_id"] = await queue(graph, clip_info.extra_data(clip), body.get("client_id"))
+    except Exception as error:
+        LOG.exception("MiniMax H3 Vision couldn't queue Enhance")
+        raise web.HTTPBadRequest(text="ComfyUI refused Enhance: %s" % error)
+    async with _lock:
+        data = read_project()
+        at = next((n for n, c in enumerate(data["clips"]) if c["id"] == source["id"]), 0)
+        data["clips"].insert(at, clip)
+        write_project(data)
+    ensure_watcher()
+    broadcast(clip)
+    return web.json_response({"clip": clip})
+
+
 async def swaps(request):
     """GET /swap: which swaps can run here. POST /clips/{id}/swap {mode, picture, details, res}: swap the picture's
     character (or head) into a finished or imported video, as a new clip."""
@@ -2227,6 +2275,8 @@ ROUTES = (
     ("POST", "/mmflow/api/generate", generate),
     ("GET", "/mmflow/api/faces", faces),
     ("POST", "/mmflow/api/clips/{id}/faces", faces),
+    ("GET", "/mmflow/api/enhance", enhance_route),
+    ("POST", "/mmflow/api/clips/{id}/enhance", enhance_route),
     ("GET", "/mmflow/api/swap", swaps),
     ("POST", "/mmflow/api/clips/{id}/swap", swaps),
     ("POST", "/mmflow/api/clips/{id}/swap-mark", swap_mark),
