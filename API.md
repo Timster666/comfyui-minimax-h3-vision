@@ -155,7 +155,8 @@ cut to the render's length.
 - `POST /mmflow/api/preview`: the same body as generate; replies with what H3 would get (prompt texts, pictures,
   reference videos, model files) without rendering.
 - `GET /mmflow/api/loras`: the LoRA list again (after adding one).
-- `GET /mmflow/api/queue`: `{"order": [clip ids]}`, the waiting clips, the next to run first.
+- `GET /mmflow/api/queue`: `{"order": [clip ids], "running": [clip ids], "stopped"}`: the waiting clips, the next
+  to run first (held ones after), and those ComfyUI has started (their clip may still say queued for a moment).
   `POST /mmflow/api/queue` `{"order": [clip ids]}`: run those waiting clips in that order (they swap places among
   themselves in ComfyUI's queue; anything else waiting keeps its place). Replies with the new order.
 - `POST /mmflow/api/queue/switch` `{"stopped": true|false}`: stop the queue (Vision's waiting renders are taken out of

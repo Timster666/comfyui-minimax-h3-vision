@@ -358,6 +358,7 @@ function progressText(c) {
     const place = n === 0 ? "next" : n > 0 ? `${n + 1}${["st", "nd", "rd"][n] || "th"} in line` : "";
     // Held (no prompt id): in Vision's queue, which is stopped, or putting it back into ComfyUI's.
     if (!c.prompt_id) return (state.queueStopped ? "Queue stopped" : "Going back in the queue") + (place ? " · " + place : "");
+    if (QUEUE.running.includes(c.id)) return "Starting…";
     return place ? "Waiting · " + place : "Waiting…";
   }
   if (c.status === "failed") return "Render failed";
@@ -561,7 +562,7 @@ function patchGrid(grid, tiles) {
 
 // A waiting or rendering tile: the eye opens its prompt and settings, the grip drags a waiting one to another place
 // in the queue, and its references are shown small (hover for a bigger look, as in the prompt bar).
-const QUEUE = { order: [], key: "", asked: 0 };
+const QUEUE = { order: [], running: [], key: "", asked: 0 };
 function queueBits(c) {
   // The references go once the steps start, so the render's live preview shows clear.
   const refs = c.step ? [] : (c.pictures || []).map((p) => state.refs.find((r) => r.id === p.id)).filter(Boolean);
@@ -576,13 +577,19 @@ async function loadQueue(force = false) {
   const waiting = state.clips.filter((c) => c.status === "queued").map((c) => c.id + (c.prompt_id ? "" : ":held")).sort().join(",");
   if (!force && waiting === QUEUE.key) return;
   QUEUE.key = waiting;
-  if (!waiting) { QUEUE.order = []; return; }
+  if (!waiting) { QUEUE.order = []; QUEUE.running = []; return; }
   // Only the latest answer counts: an older one arriving late would put back a queue that has moved on.
   const asked = ++QUEUE.asked;
-  let order;
-  try { order = (await api("GET", "queue")).order; } catch { return; }
+  let answer;
+  try { answer = await api("GET", "queue"); } catch { return; }
   if (asked !== QUEUE.asked) return;
-  QUEUE.order = order;
+  QUEUE.order = answer.order;
+  QUEUE.running = answer.running || [];
+  // One the answer doesn't know yet (just queued, or starting): ask again shortly.
+  if (state.clips.some((c) => c.status === "queued" && c.prompt_id && !QUEUE.order.includes(c.id) && !QUEUE.running.includes(c.id))) {
+    clearTimeout(QUEUE.again);
+    QUEUE.again = setTimeout(() => loadQueue(true), 1500);
+  }
   renderGrid();
 }
 // The busy tiles stand in the grid as the queue runs, read from the left like the newest-first gallery: the waiting
@@ -590,7 +597,8 @@ async function loadQueue(force = false) {
 // the rendering one. They take the places the busy tiles hold, so the finished ones don't move.
 function inQueueOrder(clips) {
   const at = clips.map((c, i) => (isBusy(c) ? i : -1)).filter((i) => i >= 0);
-  const rank = (c) => (c.status !== "queued" ? -1 : QUEUE.order.includes(c.id) ? QUEUE.order.indexOf(c.id) : Infinity);
+  // Started in ComfyUI (the clip may still say waiting for a moment): with the rendering ones.
+  const rank = (c) => (c.status !== "queued" || QUEUE.running.includes(c.id) ? -1 : QUEUE.order.includes(c.id) ? QUEUE.order.indexOf(c.id) : Infinity);
   const sorted = at.map((i) => clips[i]).sort((a, b) => rank(b) - rank(a));
   const out = clips.slice();
   at.forEach((i, k) => { out[i] = sorted[k]; });
