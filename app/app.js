@@ -555,7 +555,8 @@ function patchGrid(grid, tiles) {
 // in the queue, and its references are shown small (hover for a bigger look, as in the prompt bar).
 const QUEUE = { order: [], key: "", asked: 0 };
 function queueBits(c) {
-  const refs = (c.pictures || []).map((p) => state.refs.find((r) => r.id === p.id)).filter(Boolean);
+  // The references go once the steps start, so the render's live preview shows clear.
+  const refs = c.step ? [] : (c.pictures || []).map((p) => state.refs.find((r) => r.id === p.id)).filter(Boolean);
   const moves = c.status === "queued" && QUEUE.order.length > 1 && QUEUE.order.includes(c.id);
   return `<span class="q-tools">
       ${moves ? `<button class="q-btn q-grip" draggable="true" data-queue-drag="${c.id}" title="Drag onto another waiting one to swap places in the queue" aria-label="Move in the queue">${ICON.grip}</button>` : ""}
