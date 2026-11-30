@@ -3018,6 +3018,9 @@ $("ctx").addEventListener("keydown", (e) => {
    ------------------------------------------------------------------ */
 function openClip(id) {
   hoverStop();
+  // Let go of a field left focused in the gallery (Safari doesn't move the focus to a clicked tile), so the arrow
+  // keys and Space reach this page.
+  if (document.activeElement?.matches?.("input, textarea, select") && !$("clipView").contains(document.activeElement)) document.activeElement.blur();
   state.view = "clip";
   state.openId = id;
   state.settingsOpen = false;
@@ -4355,16 +4358,20 @@ document.addEventListener("fullscreenchange", () => { if (state.view === "clip")
 // On the clip page: double-click the picture or press F for full screen, Space to play or pause.
 document.addEventListener("dblclick", (e) => { if (e.target.closest(".player") && !e.target.closest("button") && ($("pv") || $("pimg"))) ACT.fullscreen(); });
 document.addEventListener("keydown", (e) => {
-  if (state.view !== "clip" || e.target.closest("input, textarea, select") || !($("pv") || $("pimg"))) return;
-  if (e.key === "f" || e.key === "F") ACT.fullscreen();
-  // Left and right go to the previous and next video or image in the gallery.
+  // Typing in a field on this page keeps its keys; a field that's hidden here (the prompt box, which Safari leaves
+  // the focus in when a tile is clicked) doesn't.
+  if (state.view !== "clip" || (e.target.closest("input, textarea, select") && e.target.offsetParent)) return;
+  // Left and right go to the previous and next video or image, in the gallery's order; also from one that's
+  // waiting or rendering, which has no player yet.
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey && !e.metaKey && !e.ctrlKey) {
-    const list = filteredClips(), at = list.findIndex((c) => c.id === state.openId);
+    const list = inQueueOrder(filteredClips()), at = list.findIndex((c) => c.id === state.openId);
     const next = list[at + (e.key === "ArrowRight" ? 1 : -1)];
     e.preventDefault();
     if (next) openClip(next.id);
     return;
   }
+  if (!($("pv") || $("pimg"))) return;
+  if (e.key === "f" || e.key === "F") ACT.fullscreen();
   if (!$("pv")) return;
   if (e.key === " " && !e.target.closest("button")) { e.preventDefault(); ACT.play(); }
 });
