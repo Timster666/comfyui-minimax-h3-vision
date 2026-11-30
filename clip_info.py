@@ -31,6 +31,7 @@ def extra_data(clip, base=None):
     """ComfyUI's extra_data for a render, so the saved file carries its prompt and settings."""
     extra = dict(base or {})
     extra["extra_pnginfo"] = {KEY: record(clip)}
+    extra["mmvision_clip"] = clip.get("id")   # which clip the job is, so Vision can put it back in the queue
     return extra
 
 

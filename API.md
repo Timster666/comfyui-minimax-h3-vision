@@ -158,5 +158,10 @@ cut to the render's length.
 - `GET /mmflow/api/queue`: `{"order": [clip ids]}`, the waiting clips, the next to run first.
   `POST /mmflow/api/queue` `{"order": [clip ids]}`: run those waiting clips in that order (they swap places among
   themselves in ComfyUI's queue; anything else waiting keeps its place). Replies with the new order.
-- `POST /mmflow/api/restart`: restart ComfyUI in place; `409 {"busy": n}` while renders are running or queued, unless
-  `{"force": true}`.
+- `POST /mmflow/api/queue/switch` `{"stopped": true|false}`: stop the queue (Vision's waiting renders are taken out of
+  ComfyUI's queue and held; the rendering one finishes; new renders are held too) or start it (the held ones go back
+  in, in their order). Replies `{"stopped", "count"}`. The project's `queueStopped` says which; `mmflow.queue`
+  `{"stopped"}` is sent to everyone when it changes. A held clip is `status: "queued"` with `prompt_id: null`.
+  Held renders survive a ComfyUI restart; Restart ComfyUI holds them all (the rendering one too, which starts over)
+  and puts them back after, unless the queue is stopped.
+- `POST /mmflow/api/restart`: restart ComfyUI in place; Vision's renders in the queue are held and go back in after.
