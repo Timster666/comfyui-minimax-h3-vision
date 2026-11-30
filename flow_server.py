@@ -770,21 +770,22 @@ class _Preview(BaseException):
 
 async def queue(graph, extra, client_id=None):
     """Put a render's job in ComfyUI's queue, and keep a copy, so it can wait while the queue is stopped and go back
-    in after a restart. Returns ComfyUI's prompt id, or None when the queue is stopped: the clip waits, held."""
+    in after a restart. Returns ComfyUI's prompt id. A new render while the queue is stopped starts it: the held
+    ones go back in line, in their order, and this one goes in behind them."""
     if _PREVIEW.get():
         raise _Preview(graph)
     clip_id = extra.get("mmvision_clip")
     if clip_id:
         keep_job(clip_id, {"graph": graph, "extra": extra, "client_id": client_id, "n": time.time()})
         if read_project().get("queueStopped"):
-            return None
+            await start_queue()
     return await comfy_link.queue_prompt(graph, extra, client_id)
 
 
 # ---- The queue's Stop and Start. A render's job is kept in queue/<clip id>.json from when it's queued until it's
 # done, failed or deleted. A held clip is waiting with no prompt id: in Vision's queue, not ComfyUI's. Stop holds
 # the waiting ones (the rendering one finishes); Restart ComfyUI holds the rendering one too, and after any start
-# the queue is stopped with them held, until Start queue puts them back in their order.
+# the queue is stopped with them held, until Start queue (or a new render) puts them back in their order.
 
 def job_file(clip_id):
     return root_dir("queue", clip_id + ".json")
@@ -877,13 +878,23 @@ async def queue_switch(request):
     """POST {stopped: true|false}: stop the queue (the waiting renders are held; the rendering one finishes) or
     start it again (the held ones go back into ComfyUI's queue)."""
     stopped = bool((await request.json()).get("stopped"))
+    if not stopped:
+        return web.json_response({"stopped": False, "count": await start_queue()})
     async with _lock:
         data = read_project()
-        data["queueStopped"] = stopped
+        data["queueStopped"] = True
         write_project(data)
-    broadcast_queue(stopped)
-    count = await hold() if stopped else await release()
-    return web.json_response({"stopped": stopped, "count": count})
+    broadcast_queue(True)
+    return web.json_response({"stopped": True, "count": await hold()})
+
+
+async def start_queue():
+    async with _lock:
+        data = read_project()
+        data["queueStopped"] = False
+        write_project(data)
+    broadcast_queue(False)
+    return await release()
 
 
 SENT_LABELS = {"MiniMaxH3ReferenceToVideo": "Prompt", "MiniMaxH3TextToVideo": "Prompt", "TextGenerateV2": "To the prompt upsampler",

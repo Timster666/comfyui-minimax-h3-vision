@@ -357,7 +357,7 @@ function progressText(c) {
     const n = QUEUE.order.indexOf(c.id);
     const place = n === 0 ? "next" : n > 0 ? `${n + 1}${["st", "nd", "rd"][n] || "th"} in line` : "";
     // Held (no prompt id): in Vision's queue, which is stopped, or putting it back into ComfyUI's.
-    if (!c.prompt_id) return (state.queueStopped ? "Queue stopped" : "Going back in the queue") + (place ? " · " + place : "");
+    if (!c.prompt_id) return (state.queueStopped ? "Queue stopped" : "Waiting") + (place ? " · " + place : "…");
     if (QUEUE.running.includes(c.id)) return "Starting…";
     return place ? "Waiting · " + place : "Waiting…";
   }
@@ -460,7 +460,7 @@ const filteredClips = () => tabClips();
 function renderFilters() {
   $("queueChip").innerHTML = state.queueStopped
       ? `<button class="chip queue-chip stopped" data-act="queueSwitch" title="Put the waiting renders back into ComfyUI's queue, in their order">${ICON.play}Start queue${held() ? " · " + held() : ""}</button>`
-      : `<button class="chip queue-chip" data-act="queueSwitch" title="Hold the waiting renders (the one rendering finishes). New ones wait too, until you start the queue again. Held renders also survive a ComfyUI restart.">${ICON.pause}Stop queue</button>`;
+      : `<button class="chip queue-chip" data-act="queueSwitch" title="Hold the waiting renders (the one rendering finishes). Start queue, or a new render, starts it again. Held renders also survive a ComfyUI restart.">${ICON.pause}Stop queue</button>`;
   const n = pickedHere().length, what = imageTab() ? (n === 1 ? "image" : "images") : n === 1 ? "video" : "videos";
   $("filters").innerHTML = `<span class="chip on count">All · ${tabClips().length}</span>`
     + `<label class="chip import" title="Bring in a video or image made earlier. Its prompt and settings are read from the file. A .zip from Export .zip brings its reference images too. You can also drop files on the page.">${ICON.upload}Import
@@ -3571,7 +3571,7 @@ const ACT = {
     try {
       const r = await api("POST", "queue/switch", { stopped: stop });
       state.queueStopped = r.stopped;
-      say(stop ? (r.count ? `Queue stopped: ${r.count} waiting render${r.count === 1 ? " is" : "s are"} held.` : "Queue stopped: new renders wait until you start it.")
+      say(stop ? (r.count ? `Queue stopped: ${r.count} waiting render${r.count === 1 ? " is" : "s are"} held.` : "Queue stopped.")
         : r.count ? `Queue started: ${r.count} render${r.count === 1 ? "" : "s"} back in line.` : "Queue started.");
     } catch (error) { say(error.message); }
     renderFilters(); loadQueue(true); renderGrid();
