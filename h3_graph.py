@@ -285,7 +285,9 @@ def clean_pictures(ids, images, prompt=""):
         if not image:
             raise ValueError("Reference %d isn't in Add image any more." % (len(out) + 1))
         if image_id not in [p["id"] for p in out]:
-            out.append({"id": image["id"], "name": image["name"], **({"kind": "video"} if image.get("kind") == "video" else {})})
+            # original: the uploaded file's name, so the clip's details can show it even where the file isn't.
+            out.append({"id": image["id"], "name": image["name"], **({"kind": "video"} if image.get("kind") == "video" else {}),
+                        **({"original": image["original"]} if image.get("original") else {})})
     videos = sum(1 for p in out if p.get("kind") == "video")
     pictures = len(out) - videos
     if pictures > H3_PICTURES:

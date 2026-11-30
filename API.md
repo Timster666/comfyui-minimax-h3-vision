@@ -104,7 +104,8 @@ A clip record (the fields you'll use):
   "error": null,                                 // the reason when failed
   "starred": false, "created": 1764170000.0,
   "prompt_id": "...",                            // ComfyUI's job id
-  "pictures": [{ "id": "i…", "name": "anna" }, { "id": "i…", "name": "walk", "kind": "video" }],
+  "pictures": [{ "id": "i…", "name": "anna", "original": "Anna.png" }, { "id": "i…", "name": "walk", "kind": "video" }],
+                                                 // the references, in order; original: the uploaded file's name
   "silent": true,                                // only when saved without sound
   "took": 192.4                                  // seconds it rendered (without queue wait), once done
 }
@@ -132,7 +133,7 @@ call `GET /mmflow/api/state` again to catch up.
 `GET /mmflow/api/state` → `images`:
 
 ```jsonc
-{ "id": "i1a2b3c4d5", "name": "anna", "file": "i1a2b3c4d5.png", "added": 1764170000.0 }
+{ "id": "i1a2b3c4d5", "name": "anna", "file": "i1a2b3c4d5.png", "added": 1764170000.0, "original": "Anna.png" }
 // a reference video also has:
 { "kind": "video", "seconds": 4.2, "width": 1280, "height": 720,
   "audio": true,     // it has a soundtrack

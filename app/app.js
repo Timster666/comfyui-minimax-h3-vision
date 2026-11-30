@@ -160,6 +160,24 @@ const viewUrl = (folder, file) => `/view?type=output&subfolder=${encodeURICompon
 const fileUrl = (subfolder, file) => `/view?type=output&subfolder=${encodeURIComponent(subfolder)}&filename=${encodeURIComponent(file)}`;
 const clipUrl = (c) => c.url || (c.file ? fileUrl(c.subfolder || OPT.root + (kindOf(c) === "image" ? "/stills" : "/clips"), c.file) : "");
 // H3 takes lengths in steps of 17 frames, so a clip gets the nearest such length.
+// A video's references in its details: each one's tag, picture and file name (from Add image when it's there, else
+// what the clip kept), and the video Motion from… used.
+function refsFacts(c) {
+  const n = { Picture: 0, Video: 0 };
+  const rows = (c.pictures || []).map((p) => {
+    const tag = p.kind === "video" ? "Video" : "Picture";
+    const r = state.refs.find((x) => x.id === p.id);
+    const file = (r && r.original) || p.original || (r || p).name;
+    return `<li class="ref-fact">
+        ${r ? `<span class="ref-fact-pic" style="background:${r.tone}"><img src="${r.img}" alt=""></span>` : `<span class="ref-fact-pic missing" title="Not in Add image here">?</span>`}
+        <span><b>${tag} ${++n[tag]}</b> <span class="ref-fact-name" title="${esc(file)} · @${esc(p.name)}">${esc(file)}</span></span></li>`;
+  });
+  const from = c.motion && c.motion.from ? state.clips.find((x) => x.id === c.motion.from) : null;
+  if (c.motion && c.motion.from) rows.push(`<li class="ref-fact"><span class="ref-fact-pic">${ICON.play || "▶"}</span>
+      <span><b>Motion from</b> <span class="ref-fact-name">${esc(from ? from.imported || from.prompt || "a video in the gallery" : "a video that isn't here")}</span></span></li>`);
+  return rows.length ? `<div class="field"><span class="label">References</span><ul class="ref-facts">${rows.join("")}</ul></div>` : "";
+}
+
 // A render's time: 47 s, 3 min 12 s, 1 h 4 min.
 function tookText(seconds) {
   const s = Math.round(seconds);
@@ -2290,6 +2308,7 @@ function renderClipSide(c) {
       <div class="prompt-box"><p class="clip-prompt">${promptHTML(c.prompt, "video", undefined, c.pictures ? { Picture: c.pictures.filter((p) => p.kind !== "video").length, Video: c.pictures.filter((p) => p.kind === "video").length } : null)}</p>
         <button class="copy prompt-copy" data-act="copyPrompt" aria-label="Copy the prompt" title="Copy the prompt">${ICON.copy}</button></div>
     </div>
+    ${refsFacts(c)}
     <dl class="facts">
       <dt>Model</dt><dd>${esc(c.model)}</dd>
       <dt>Steps</dt><dd>${c.steps}</dd>
