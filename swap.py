@@ -360,7 +360,7 @@ def build(clip, images, source, mode, details="", megapixels=0.6, files=None, na
     profile = h3_graph.PROFILES[model]
     own = turbo(model)
     full = motion and not own and not dmd
-    clip = dict(clip, profile=model, refmods=None, realism=None,
+    clip = dict(clip, profile=model, refmods=None,
                 steps=int(clip["steps"]) if full else profile["steps"] if own else STEPS,
                 sampler=(clip.get("sampler") or profile["sampler"]) if full else profile["sampler"] if own else SAMPLER,
                 scheduler=(clip.get("scheduler") or spec["scheduler"]) if full

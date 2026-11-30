@@ -46,11 +46,6 @@ Drive set up, RefMods are kept in a `refmods` folder in the Drive folder too: th
 first time the Video settings look at RefMods after ComfyUI starts, a new one is uploaded when it's made, and
 **Sync now** copies both ways. Nothing is deleted on either side.
 
-**Realism** (Video settings, on at 1.2 when `MMH3-Realism-V2.safetensors` is in `models/loras`, V1 as a fallback):
-the MMH3 Realism Slider LoRA on every video, as the H3 editor ran it on finals: it sits out the steps above sigma
-0.75, which set the composition, and joins for the detail, for natural, un-airbrushed skin. A clip keeps its
-strength, so Refine faces and **Use this prompt and settings** use it too.
-
 **Swap character** (with Alissonerdx's [Character Swap v1.1 and Head Swap v1.0](https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI)
 LoRAs, drbaph's DMD 8-step turbo LoRA and MiniMax H3's own ref2va model; BiRefNet optional; on RunPod `ENABLE_SWAP=true`):
 a finished or imported video's ⋯ menu › **Swap character…** puts the person from a picture into the video, keeping its
@@ -74,8 +69,7 @@ pictures and prompt say who and what performs it: up to 9 pictures, each a perso
 an object, a place or a style, and the prompt says which is which. **Use the author's prompt** puts his six-part
 `motion_transfer:` template in the prompt to edit. As in his native workflow: the video as a guide at frame 0,
 pictures at up to 1 MP each at H3's largest reference size, DMD 8-step turbo, Euler, CFG 1 on MiniMax H3's own model;
-another model in the Video settings is untested (turbo models run their own way). Your LoRAs are added; RefMods and
-Realism aren't. The chip's menu picks the method: **TARA · several people** (default when installed: the author's Motion
+another model in the Video settings is untested (turbo models run their own way). Your LoRAs are added; RefMods aren't. The chip's menu picks the method: **TARA · several people** (default when installed: the author's Motion
 Transfer TARA v1.0 LoRA, trained for several people, objects or vehicles, run as in his native TARA workflow — the
 video as a native `<Video 1>` reference instead of a traced guide, with his temporal alignment patch from
 [ComfyUI-BFSNodes](https://github.com/alisson-anjos/ComfyUI-BFSNodes) at the training defaults; 2 to 15 s of video)
@@ -280,27 +274,6 @@ Klein numbers the pictures in the order it gets them, so when a slot before it i
 model reads is renumbered to match (slots 1 and 3 filled: "image 3" is sent as "image 2"). MOSS-Image's
 `flux2-vae_small` isn't used for Klein: its pictures need the full VAE encoder.
 
-## Prompt builder
-
-**Builder** in the prompt bar opens a library of your own prompts, in three panels:
-
-- **Categories** and their subcategories: **+ Category**, and on each row (when you point at it) add a
-  subcategory, rename (or double-click the name) and delete. Drag rows to reorder them, or a subcategory onto
-  another category to move it there.
-- **Prompts** of the category picked on the left (or, with the search field, of all of them). Click a prompt to
-  add it to the text field, at the cursor, with a space after it. **Add prompt** at the top and bottom of the list;
-  on each prompt Edit, Move (to any category), Delete (with Undo) and Add (a new one below it). Drag a prompt onto
-  another prompt to put it before that one, or onto a category or subcategory to move it there. A prompt has an
-  optional name and its text.
-- **Prompt**: the text field, starting with what's in the prompt. **Reset** goes back to that, **Cancel** closes
-  without changing the prompt, **Apply** (Ctrl/⌘+Enter) puts the text into the prompt. **Save as prompt** keeps the
-  text in the library, in the category picked on the left.
-
-Changes to the library are saved at once, in `minimax_flow/prompt_library.json`. With Google Drive set up, the
-library is also kept in `vision-prompts.json` in the Drive folder: fetched when the builder is first opened after
-ComfyUI starts, and saved there a few seconds after each change. Two pods' changes are merged prompt by prompt (the
-newer change wins, and deletes are kept), so the library follows you to every new pod.
-
 ## Google Drive
 
 Edit projects and video `.zip`s can be saved to a Google Drive folder and opened from it: **Edit › Project ›
@@ -412,8 +385,6 @@ In ComfyUI's output folder, under `minimax_flow/`:
 - `klein_bridge.py`: Klein 9B graphs, with up to four reference pictures
 - `ph3_bridge.py`: P-H3-Image graphs (Pruna tab), with up to nine pictures and the prompt upsampler
 - `model_store.py` and `model_catalog.json`: the Models page's list and background downloads
-- `prompt_lib.py`: the prompt builder's library, and keeping it in step with Google Drive
-- `app/builder.js`: the prompt builder window
 - `refmod_bridge.py`: RefMods (ComfyUI-MiniMaxH3Mod): making them, and adding them to a render
 - `gdrive.py`: saving project zips to, and opening them from, a Google Drive folder with rclone
 - `lora_in.py`: new LoRAs from the LoRA window: uploads in pieces, and Hugging Face and Civitai links

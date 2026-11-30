@@ -29,7 +29,7 @@ import uuid
 
 from aiohttp import web
 
-from . import clip_info, comfy_link, edit_media, edit_project, face_refine, gdrive, swap, prompt_lib, refmod_bridge, h3_graph, klein_bridge, lora_in, model_store, moss_bridge, ph3_bridge
+from . import clip_info, comfy_link, edit_media, edit_project, face_refine, gdrive, swap, refmod_bridge, h3_graph, klein_bridge, lora_in, model_store, moss_bridge, ph3_bridge
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP_DIR = os.path.join(HERE, "app")
@@ -74,7 +74,7 @@ DEFAULT_UI = {
     "motionExtra": "",        # instructions added to the end of the prompt Vision writes for them
     "motionDmd": True,        # a model that isn't a turbo gets the DMD 8-step turbo LoRA (the author's way); off: its own steps
     "settings": {"model": "HyperFlow H3 Flash", "steps": 6, "res": 0.6, "aspect": "16:9", "len": 5,
-                 "seedMode": "random", "seed": 48213, "loras": [], "realism": {"on": True, "strength": 1.2}},
+                 "seedMode": "random", "seed": 48213, "loras": []},
     "imageSettings": {"model": "MOSS-Image SFT (INT8)", "steps": 50, "cfg": 3.0, "res": 1.0, "aspect": "1:1",
                       "seedMode": "random", "seed": 48213, "loras": []},
     "attached": [],
@@ -326,7 +326,6 @@ async def get_state(request):
         "options": {"editSizes": EDIT_SIZES, "samplers": sampling_choices()[0], "schedulers": sampling_choices()[1],
                     "beta57": h3_graph.BETA57, "models": models, "aspects": ASPECTS, "megapixels": MEGAPIXELS, "videoMP": VIDEO_MP, "length": LENGTH,
                     "loras": loras, "missing": why, "root": ROOT,
-                    "realism": dict(h3_graph.REALISM, file=h3_graph.realism_lora()),
                     "image": {"models": imodels, "aspects": IMAGE_ASPECTS, "megapixels": IMAGE_MEGAPIXELS,
                               "recommendedMP": IMAGE_RECOMMENDED_MP, "cfg": CFG,
                               # Edit (one picture, with the edit LoRA): its settings, and whether the LoRA is there.
@@ -415,32 +414,6 @@ async def get_models(request):
         model_store.STORE.load_sizes(root_dir())
         model_store.STORE.on_done = models_done
     return web.json_response(model_store.STORE.status())
-
-
-# ---- The prompt builder's library (here, and in the Google Drive folder when it is set up) ----
-def prompts_changed():
-    from server import PromptServer
-    PromptServer.instance.send_sync("mmflow.prompts", {}, None)
-
-
-async def prompts(request):
-    """GET: the library (fetched from Drive on the first read); PUT {lib}: the library after a change (merged with
-    what is here); POST .../sync: fetch, merge and upload now."""
-    lib = prompt_lib.LIBRARY
-    lib.on_change = prompts_changed
-    path = root_dir("prompt_library.json")
-    if request.method == "GET":
-        return web.json_response(await lib.get(path))
-    if request.method == "PUT":
-        body = await request.json()
-        try:
-            return web.json_response(await lib.put(path, body.get("lib")))
-        except ValueError as error:
-            raise web.HTTPBadRequest(text=str(error))
-    lib.load(path)
-    if lib.drive_on():
-        await lib.sync()
-    return web.json_response(lib.view())
 
 
 # ---- RefMods (with the ComfyUI-MiniMaxH3Mod pack) ----
@@ -1021,10 +994,6 @@ async def generate(request):
             clip["refmods"] = refmods
         if s.get("sound") is False:
             clip["silent"] = True
-        realism = s.get("realism") or {}
-        if realism.get("on") and h3_graph.realism_lora():
-            low, high = h3_graph.REALISM["range"]
-            clip["realism"] = round(max(low, min(high, float(realism.get("strength", h3_graph.REALISM["strength"])))), 2)
         # The pictures it uses, so a project export finds them even after a rename.
         clip["refs"] = ([dict(p) for p in pictures] if pictures is not None
                         else [{"id": i["id"], "name": i["name"]} for i in edit_project.refs_of(clip, images)])
@@ -1066,7 +1035,6 @@ async def generate(request):
                                     "extra": " ".join(str(body.get("motionExtra") or "").split())[:1000] or None if people and not prompt else None,
                                     "described": bool(people and not prompt and swap.describer()), "dmd": dmd}})
             clip.pop("refmods", None)
-            clip.pop("realism", None)
 
     try:
         if motion:
@@ -2238,9 +2206,6 @@ ROUTES = (
     ("POST", "/mmflow/api/preview", preview),
     ("GET", "/mmflow/api/refmods", refmods),
     ("POST", "/mmflow/api/refmods", refmods),
-    ("GET", "/mmflow/api/prompts", prompts),
-    ("PUT", "/mmflow/api/prompts", prompts),
-    ("POST", "/mmflow/api/prompts/sync", prompts),
     ("POST", "/mmflow/api/models-token", models_token),
     ("DELETE", "/mmflow/api/models-token", models_token),
     ("POST", "/mmflow/api/lora-upload", lora_upload),
