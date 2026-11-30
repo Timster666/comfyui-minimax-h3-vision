@@ -73,7 +73,7 @@ DEFAULT_UI = {
     "motionPeople": [],       # its picked people: [{x, y, picture}] on the video's first frame
     "motionExtra": "",        # instructions added to the end of the prompt Vision writes for them
     "motionDmd": True,        # a model that isn't a turbo gets the DMD 8-step turbo LoRA (the author's way); off: its own steps
-    "enhance": {"on": False, "frames": 2, "sharpen": "light"},   # Enhance on each new video (the prompt bar's switch)
+    "enhance": {"on": False, "frames": 2, "sharpen": "light", "size": 0},   # Enhance on each new video (the prompt bar's switch)
     "settings": {"model": "HyperFlow H3 Flash", "steps": 6, "res": 0.6, "aspect": "16:9", "len": 5,
                  "seedMode": "random", "seed": 48213, "loras": []},
     "imageSettings": {"model": "MOSS-Image SFT (INT8)", "steps": 50, "cfg": 3.0, "res": 1.0, "aspect": "1:1",
@@ -1059,7 +1059,7 @@ async def generate(request):
             # Saved without sound: H3 still makes its audio with the picture, it just isn't kept.
             graph["18"]["inputs"].pop("audio", None)
         if clip.get("enhance"):
-            clip["fps"] = enhance.apply(graph, clip["enhance"])
+            clip["fps"] = enhance.apply(graph, clip["enhance"], short=min(clip.get("width") or 0, clip.get("height") or 0))
         clip["prompt_id"] = await queue(graph, clip_info.extra_data(clip), body.get("client_id"))
     except h3_graph.Missing as error:
         raise web.HTTPBadRequest(text=str(error))
@@ -1765,8 +1765,9 @@ async def faces(request):
 
 
 async def enhance_route(request):
-    """GET /enhance: whether smoother motion can run here (the model), and the choices. POST /clips/{id}/enhance
-    {frames, sharpen}: a finished video, smoother and/or sharper, as a new clip."""
+    """GET /enhance: whether upscaling and smoother motion can run here (the models), and the choices.
+    POST /clips/{id}/enhance {frames, sharpen, size, upscaler}: a finished video, bigger, smoother and/or sharper,
+    as a new clip."""
     if request.method == "GET":
         return web.json_response(enhance.status())
     body = await request.json()
@@ -1783,13 +1784,21 @@ async def enhance_route(request):
     if not os.path.isfile(path):
         raise web.HTTPBadRequest(text="The video file of that clip is gone.")
     fps = enhance.frame_rate(path, float(source.get("fps") or h3_graph.FPS))
+    width, height = enhance.video_size(path)
+    short = min(width, height) if width and height else 0
+    if opts["size"] and short >= opts["size"]:
+        if opts["frames"] == 1 and opts["sharpen"] == "off":
+            raise web.HTTPBadRequest(text="This video is already %dp or bigger." % opts["size"])
+        opts["size"] = 0
+        opts.pop("upscaler", None)
     clip = {k: v for k, v in source.items() if k not in ("prompt_id", "error", "took", "preview")}
     clip.update({"id": "c" + uuid.uuid4().hex[:10], "status": "queued", "step": 0, "steps": 1, "file": None,
                  "subfolder": ROOT + "/clips", "starred": False, "created": time.time(),
                  "enhance": dict(opts, **{"from": source["id"]}), "fps": fps * opts["frames"]})
     try:
         graph = enhance.build("%s/%s" % (source.get("subfolder") or ROOT + "/clips", source["file"]), opts,
-                              clip_info.file_stem(clip) + "_enhanced", face_refine.has_audio(path) and not source.get("silent"), fps)
+                              clip_info.file_stem(clip) + "_enhanced", face_refine.has_audio(path) and not source.get("silent"), fps,
+                              short)
         clip["prompt_id"] = await queue(graph, clip_info.extra_data(clip), body.get("client_id"))
     except Exception as error:
         LOG.exception("MiniMax H3 Vision couldn't queue Enhance")
