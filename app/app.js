@@ -2284,7 +2284,7 @@ function soundField(s) {
 }
 function lorasField(s) {
   return `<div class="field">
-      <div class="field-head"><span class="label">LoRAs</span><button class="link" data-act="loraPicker">+ Add LoRA</button></div>
+      <div class="field-head"><span class="label">LoRAs</span><button class="link" data-act="loraPicker" title="Upload a LoRA, fetch one from a link, or sort them in folders">Upload LoRA</button></div>
       ${s.loras.map((l) => `<div class="lora ${l.on ? "" : "dim"}">
           <button class="switch ${l.on ? "on" : ""}" data-act="toggleLora" data-id="${esc(l.id)}" aria-label="${l.on ? "Switch off" : "Switch on"} ${esc(l.name)}" aria-pressed="${l.on}"></button>
           <div class="lora-body">
@@ -2294,7 +2294,7 @@ function lorasField(s) {
           <span class="lora-val" data-strength="${esc(l.id)}">${Number(l.strength).toFixed(2)}</span>
           <button class="lora-x" data-act="removeLora" data-id="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">${ICON.x}</button>
         </div>`).join("")}
-      ${s.loras.length ? "" : `<button class="lora lora-empty" data-act="loraDrop" data-id="">${ICON.plus}<span>Choose a LoRA</span><span class="lora-caret" aria-hidden="true">▾</span></button>`}
+      <button class="lora lora-empty" data-act="loraDrop" data-id="">${ICON.plus}<span>Add LoRA</span><span class="lora-caret" aria-hidden="true">▾</span></button>
     </div>`;
 }
 
@@ -3129,7 +3129,7 @@ async function fetchLoras(refresh) {
   }
 }
 // Click a LoRA's name (or the empty slot) for a list of this model's LoRAs: picking one swaps it in (keeping the
-// strength), or adds it. The full LoRA window (+ Add LoRA) still has folders, uploads and links.
+// strength), or adds it (the Add LoRA slot under them). Upload LoRA opens the full window: uploads, links, folders.
 const LDROP = { id: null, q: "", sel: 0 };
 const loraDrop = document.createElement("div");
 loraDrop.className = "lora-drop";
@@ -3149,7 +3149,7 @@ function renderLoraDrop() {
     const used = state.settings.loras.some((l) => l.id === n);
     return `<button class="lora-drop-item ${i === LDROP.sel ? "on" : ""} ${n === LDROP.id ? "current" : ""}" role="option" aria-selected="${i === LDROP.sel}" data-name="${esc(n)}" ${used && n !== LDROP.id ? "disabled" : ""}>
         <span>${esc(loraStem(n))}</span><small>${esc(loraFolder(n) || "Not sorted")}${n === LDROP.id ? " · in use here" : used ? " · already added" : ""}</small></button>`;
-  }).join("") : `<p class="hint lora-drop-none">${(OPT.loras || []).length ? "No LoRA matches." : "No LoRAs yet: + Add LoRA can upload one or fetch it from a link."}</p>`;
+  }).join("") : `<p class="hint lora-drop-none">${(OPT.loras || []).length ? "No LoRA matches." : "No LoRAs yet: Upload LoRA can upload one or fetch it from a link."}</p>`;
   loraDropList.querySelector(".on")?.scrollIntoView({ block: "nearest" });
 }
 function openLoraDrop(anchor, id) {
