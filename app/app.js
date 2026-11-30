@@ -576,12 +576,13 @@ async function loadQueue(force = false) {
   QUEUE.order = order;
   renderGrid();
 }
-// Waiting tiles stand in the grid in queue order (the last to run first, like the newest-first gallery), in the
-// places the waiting tiles hold.
+// The busy tiles stand in the grid as the queue runs, read from the left like the newest-first gallery: the waiting
+// ones first (the last to run first; one not in the queue's answer yet is the newest, so it's first of all), then
+// the rendering one. They take the places the busy tiles hold, so the finished ones don't move.
 function inQueueOrder(clips) {
-  // Only tiles that are waiting here and in the queue's answer move; one that has started stays where it is.
-  const at = clips.map((c, i) => (c.status === "queued" && QUEUE.order.includes(c.id) ? i : -1)).filter((i) => i >= 0);
-  const sorted = at.map((i) => clips[i]).sort((a, b) => QUEUE.order.indexOf(b.id) - QUEUE.order.indexOf(a.id));
+  const at = clips.map((c, i) => (isBusy(c) ? i : -1)).filter((i) => i >= 0);
+  const rank = (c) => (c.status !== "queued" ? -1 : QUEUE.order.includes(c.id) ? QUEUE.order.indexOf(c.id) : Infinity);
+  const sorted = at.map((i) => clips[i]).sort((a, b) => rank(b) - rank(a));
   const out = clips.slice();
   at.forEach((i, k) => { out[i] = sorted[k]; });
   return out;
