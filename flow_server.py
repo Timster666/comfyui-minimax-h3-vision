@@ -516,7 +516,10 @@ async def queue_order(request):
             if job:
                 keep_job(i, dict(job, n=n))
     holding.sort(key=lambda i: (read_job(i) or {}).get("n", 0))
+    running, _ = comfy_link.queue_state()
     return web.json_response({"order": [by_prompt[p] for p in comfy_link.waiting_order() if p in by_prompt] + holding,
+                              # ComfyUI has started these, though the clip may not say rendering yet
+                              "running": [by_prompt[p] for p in running if p in by_prompt],
                               "stopped": bool(data.get("queueStopped"))})
 
 
