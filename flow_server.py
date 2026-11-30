@@ -269,11 +269,36 @@ def video_dims(aspect, mp):
 
 
 def recover(data):
-    """Renders that were running when ComfyUI stopped will never finish."""
+    """After ComfyUI started: its queue is empty, so Vision's renders that were in it wait, held, to go back in; one
+    whose job wasn't kept can't, and fails."""
     for clip in data["clips"]:
-        if clip.get("status") in ("queued", "rendering"):
-            clip["status"] = "failed"
-            clip["error"] = "ComfyUI was restarted during this render."
+        if clip.get("status") in ("queued", "rendering") and (clip.get("prompt_id") or held(clip)):
+            if read_job(clip["id"]):
+                clip.update(status="queued", prompt_id=None, step=0)
+                clip.pop("preview", None)
+            else:
+                clip["status"] = "failed"
+                clip["error"] = "ComfyUI was restarted during this render."
+
+
+async def resume_after_start():
+    """Once ComfyUI answers after starting: hold what was in its queue, and put it back unless the queue is stopped."""
+    for _ in range(600):
+        try:
+            status, _ = await comfy_link.comfy("GET", "/queue")
+            if status == 200:
+                break
+        except Exception:
+            pass
+        await asyncio.sleep(1)
+    async with _lock:
+        data = read_project()
+        recover(data)
+        write_project(data)
+        get_state.recovered = True
+        stopped = data.get("queueStopped")
+    if not stopped:
+        await release()
 
 
 # ---------------------------------------------------------------- page and API
@@ -476,22 +501,31 @@ async def queue_order(request):
     """GET: the waiting clips, the next to run first ({"order": [clip ids]}). POST {order: [clip ids]}: run those
     waiting clips in that order (they swap places among themselves in ComfyUI's queue)."""
     async with _lock:
-        by_prompt = {c.get("prompt_id"): c["id"] for c in read_project()["clips"] if c.get("status") == "queued"}
+        data = read_project()
+        by_prompt = {c.get("prompt_id"): c["id"] for c in data["clips"] if c.get("status") == "queued" and c.get("prompt_id")}
+        holding = [c["id"] for c in data["clips"] if held(c)]
     if request.method == "POST":
         ids = (await request.json()).get("order") or []
         prompts = {c: p for p, c in by_prompt.items()}
         comfy_link.reorder([prompts[i] for i in ids if i in prompts])
-    return web.json_response({"order": [by_prompt[p] for p in comfy_link.waiting_order() if p in by_prompt]})
+        # The held ones take the order too, among themselves.
+        mine = [i for i in ids if i in holding]
+        ns = sorted((read_job(i) or {}).get("n", 0) for i in mine)
+        for i, n in zip(mine, ns):
+            job = read_job(i)
+            if job:
+                keep_job(i, dict(job, n=n))
+    holding.sort(key=lambda i: (read_job(i) or {}).get("n", 0))
+    return web.json_response({"order": [by_prompt[p] for p in comfy_link.waiting_order() if p in by_prompt] + holding,
+                              "stopped": bool(data.get("queueStopped"))})
 
 
 async def restart_comfy(request):
-    """POST {force}: restart ComfyUI in place, as ComfyUI-Manager's Restart does (the same process, so a pod whose
-    start script ends by running ComfyUI keeps running). Refused with the queue's count while it's busy, unless forced."""
-    from server import PromptServer
-    running, pending = PromptServer.instance.prompt_queue.get_current_queue()
-    busy = len(running) + len(pending)
-    if busy and not (await request.json()).get("force"):
-        return web.json_response({"busy": busy}, status=409)
+    """POST: restart ComfyUI in place, as ComfyUI-Manager's Restart does (the same process, so a pod whose start
+    script ends by running ComfyUI keeps running). Vision's renders survive it: see hold and resume_after_start."""
+
+    # Vision's renders, the rendering one too, are held and go back in the queue after the restart.
+    await hold(running_too=True)
 
     def again():
         LOG.info("MiniMax H3 Vision: restarting ComfyUI")
@@ -732,9 +766,121 @@ class _Preview(BaseException):
 
 
 async def queue(graph, extra, client_id=None):
+    """Put a render's job in ComfyUI's queue, and keep a copy, so it can wait while the queue is stopped and go back
+    in after a restart. Returns ComfyUI's prompt id, or None when the queue is stopped: the clip waits, held."""
     if _PREVIEW.get():
         raise _Preview(graph)
+    clip_id = extra.get("mmvision_clip")
+    if clip_id:
+        keep_job(clip_id, {"graph": graph, "extra": extra, "client_id": client_id, "n": time.time()})
+        if read_project().get("queueStopped"):
+            return None
     return await comfy_link.queue_prompt(graph, extra, client_id)
+
+
+# ---- The queue's Stop and Start. A render's job is kept in queue/<clip id>.json from when it's queued until it's
+# done, failed or deleted. A held clip is waiting with no prompt id: in Vision's queue, not ComfyUI's. Stop holds
+# the waiting ones (the rendering one finishes); Restart ComfyUI holds the rendering one too, and after the restart
+# they all go back into ComfyUI's queue in their order, unless the queue was stopped.
+
+def job_file(clip_id):
+    return root_dir("queue", clip_id + ".json")
+
+
+def keep_job(clip_id, job):
+    path = job_file(clip_id)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(job, f)
+    os.replace(path + ".tmp", path)
+
+
+def read_job(clip_id):
+    try:
+        with open(job_file(clip_id), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def forget_job(clip_id):
+    try:
+        os.remove(job_file(clip_id))
+    except OSError:
+        pass
+
+
+def held(clip):
+    return clip.get("status") == "queued" and not clip.get("prompt_id")
+
+
+def broadcast_queue(stopped):
+    from server import PromptServer
+    PromptServer.instance.send_sync("mmflow.queue", {"stopped": stopped}, None)
+
+
+async def hold(running_too=False):
+    """Take Vision's renders out of ComfyUI's queue and hold them, in the order they'd have run."""
+    running, _ = comfy_link.queue_state()
+    order = comfy_link.waiting_order()
+    async with _lock:
+        data = read_project()
+        busy = [c for c in data["clips"] if c.get("status") in ("queued", "rendering") and c.get("prompt_id")
+                and (running_too or c["prompt_id"] not in running)]
+        busy.sort(key=lambda c: -1 if c["prompt_id"] in running else order.index(c["prompt_id"]) if c["prompt_id"] in order else len(order))
+        first = min([j["n"] for j in map(read_job, [c["id"] for c in data["clips"] if held(c)]) if j] or [time.time()])
+        stop = []
+        for k, clip in enumerate(busy):
+            job = read_job(clip["id"])
+            if not job:
+                continue   # made before jobs were kept: it stays as it is
+            job["n"] = first - len(busy) + k   # ahead of any already held, in their order
+            keep_job(clip["id"], job)
+            stop.append(clip["prompt_id"])
+            clip.update(status="queued", prompt_id=None, step=0)
+            clip.pop("preview", None)
+        write_project(data)
+    for clip in busy:
+        if not clip.get("prompt_id"):
+            broadcast(clip)
+    for prompt_id in stop:
+        try:
+            await comfy_link.cancel(prompt_id)
+        except Exception:
+            LOG.exception("MiniMax H3 Vision couldn't take a render out of the queue")
+    return len(stop)
+
+
+async def release():
+    """Put the held renders back into ComfyUI's queue, in their order."""
+    async with _lock:
+        data = read_project()
+        waiting = [(read_job(c["id"]), c) for c in data["clips"] if held(c)]
+    waiting.sort(key=lambda jc: jc[0]["n"] if jc[0] else 0)
+    for job, clip in waiting:
+        if not job:
+            await set_clip(clip["id"], status="failed", error="Its job wasn't kept, so it couldn't go back in the queue.")
+            continue
+        try:
+            prompt_id = await comfy_link.queue_prompt(job["graph"], job["extra"], job.get("client_id"))
+        except Exception as error:
+            await set_clip(clip["id"], status="failed", error="ComfyUI didn't take it back: %s" % error)
+            continue
+        await set_clip(clip["id"], prompt_id=prompt_id)
+    ensure_watcher()
+    return len(waiting)
+
+
+async def queue_switch(request):
+    """POST {stopped: true|false}: stop the queue (the waiting renders are held; the rendering one finishes) or
+    start it again (the held ones go back into ComfyUI's queue)."""
+    stopped = bool((await request.json()).get("stopped"))
+    async with _lock:
+        data = read_project()
+        data["queueStopped"] = stopped
+        write_project(data)
+    broadcast_queue(stopped)
+    count = await hold() if stopped else await release()
+    return web.json_response({"stopped": stopped, "count": count})
 
 
 SENT_LABELS = {"MiniMaxH3ReferenceToVideo": "Prompt", "MiniMaxH3TextToVideo": "Prompt", "TextGenerateV2": "To the prompt upsampler",
@@ -1476,6 +1622,7 @@ async def delete_clip(request):
         busy = clip.get("status") in ("queued", "rendering")
         data["clips"].remove(clip)
         write_project(data)
+    forget_job(clip_id)
     if busy and clip.get("prompt_id"):
         try:
             await comfy_link.cancel(clip["prompt_id"])
@@ -1530,6 +1677,11 @@ async def watch_real():
                 elif pid in queued:
                     continue
                 else:
+                    # Held meanwhile (Stop queue, Restart): it left ComfyUI's queue on purpose.
+                    async with _lock:
+                        now = next((c for c in read_project()["clips"] if c["id"] == clip["id"]), None)
+                    if not now or now.get("prompt_id") != pid:
+                        continue
                     if clip.get("kind") == "image":
                         entry = comfy_link.history(pid)
                         file, why = moss_bridge.saved_file(entry), comfy_link.failure(entry)
@@ -1547,6 +1699,7 @@ async def watch_real():
                                        subfolder=file.get("subfolder") or ROOT + ("/stills" if clip.get("kind") == "image" else "/clips"), **extra)
                     else:
                         await set_clip(clip["id"], status="failed", error=why)
+                    forget_job(clip["id"])
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -2085,6 +2238,7 @@ ROUTES = (
     ("POST", "/mmflow/api/lora-links/{id}/cancel", lora_links),
     ("POST", "/mmflow/api/models/add", add_model),
     ("POST", "/mmflow/api/restart", restart_comfy),
+    ("POST", "/mmflow/api/queue/switch", queue_switch),
     ("GET", "/mmflow/api/queue", queue_order),
     ("POST", "/mmflow/api/queue", queue_order),
     ("POST", "/mmflow/api/models/{id}/{action}", models_action),
@@ -2162,3 +2316,5 @@ def install():
     for method, path, handler in ROUTES:
         routes.route(method, path)(handler)
     routes.static("/mmflow/app/", APP_DIR)
+    # After a (re)start, Vision's renders that were in the queue go back in.
+    PromptServer.instance.loop.create_task(resume_after_start())

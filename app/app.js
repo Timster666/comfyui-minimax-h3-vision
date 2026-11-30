@@ -355,7 +355,10 @@ function summary() {
 function progressText(c) {
   if (c.status === "queued") {
     const n = QUEUE.order.indexOf(c.id);
-    return n === 0 ? "Waiting · next" : n > 0 ? `Waiting · ${n + 1}${["st", "nd", "rd"][n] || "th"} in line` : "Waiting…";
+    const place = n === 0 ? "next" : n > 0 ? `${n + 1}${["st", "nd", "rd"][n] || "th"} in line` : "";
+    // Held (no prompt id): in Vision's queue, which is stopped, or putting it back into ComfyUI's.
+    if (!c.prompt_id) return (state.queueStopped ? "Queue stopped" : "Going back in the queue") + (place ? " · " + place : "");
+    return place ? "Waiting · " + place : "Waiting…";
   }
   if (c.status === "failed") return "Render failed";
   if (!c.step) return c.enhance ? "Enhancing the prompt, loading the model…" : "Loading the model…";
@@ -458,9 +461,14 @@ function renderFilters() {
   $("filters").innerHTML = `<span class="chip on count">All · ${tabClips().length}</span>`
     + `<label class="chip import" title="Bring in a video or image made earlier. Its prompt and settings are read from the file. A .zip from Export .zip brings its reference images too. You can also drop files on the page.">${ICON.upload}Import
         <input type="file" accept="video/*,image/png,image/jpeg,image/webp,.zip,application/zip" multiple data-change="importFiles"></label>`
+    + (state.queueStopped
+      ? `<button class="chip queue-chip stopped" data-act="queueSwitch" title="Put the waiting renders back into ComfyUI's queue, in their order">${ICON.play}Start queue${held() ? " · " + held() : ""}</button>`
+      : `<button class="chip queue-chip" data-act="queueSwitch" title="Hold the waiting renders (the one rendering finishes). New ones wait too, until you start the queue again. Held renders also survive a ComfyUI restart.">${ICON.pause}Stop queue</button>`)
     + `<button class="chip delete-chip" data-act="deletePicked" ${n ? "" : "disabled"} title="${n ? `Delete the ${n} ticked ${what}` : "Tick videos or images to delete them: the box on each, or ⌘-click (Ctrl-click) and Shift-click"}">${ICON.trash}Delete${n ? " " + n : ""}</button>`
     + (n ? `<button class="link clear-pick" data-act="clearPicked">Clear selection</button>` : "");
 }
+
+const held = () => state.clips.filter((c) => c.status === "queued" && !c.prompt_id).length;
 
 function pickClip(id, e) {
   const list = filteredClips().map((c) => c.id);
@@ -565,7 +573,7 @@ function queueBits(c) {
 }
 // The waiting clips' place in line, from the server, fetched again when the set of waiting clips changes.
 async function loadQueue(force = false) {
-  const waiting = state.clips.filter((c) => c.status === "queued").map((c) => c.id).sort().join(",");
+  const waiting = state.clips.filter((c) => c.status === "queued").map((c) => c.id + (c.prompt_id ? "" : ":held")).sort().join(",");
   if (!force && waiting === QUEUE.key) return;
   QUEUE.key = waiting;
   if (!waiting) { QUEUE.order = []; return; }
@@ -1875,17 +1883,14 @@ async function makeRefmod(replace = false) {
 
 // Restart ComfyUI from here: it restarts in place (like ComfyUI-Manager's Restart), and this page reloads when it's back,
 // so new browser files load too.
-async function restartComfy(force = false) {
-  if (!force && !(await askConfirm("Restart ComfyUI?", "It takes about half a minute; this page comes back by itself when it's up again.", "Restart"))) return;
+async function restartComfy() {
+  const busy = state.clips.filter(isBusy).length;
+  if (!(await askConfirm("Restart ComfyUI?", "It takes about half a minute; this page comes back by itself when it's up again."
+    + (busy ? ` The ${busy === 1 ? "render in the queue is" : busy + " renders in the queue are"} held${state.queueStopped ? ", and stay held until you start the queue" : ` and go${busy === 1 ? "es" : ""} back in line after the restart`}; one that was rendering starts again from the beginning.` : ""), "Restart"))) return;
   let r;
   try {
-    r = await fetch("/mmflow/api/restart", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force }) });
+    r = await fetch("/mmflow/api/restart", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   } catch { say("Couldn't reach ComfyUI."); return; }
-  if (r.status === 409) {
-    const { busy } = await r.json();
-    if (await askConfirm("Stop the queue and restart?", `${busy} render${busy === 1 ? " is" : "s are"} running or waiting: ${busy === 1 ? "it's" : "they're"} lost if ComfyUI restarts now.`, "Restart anyway", true)) restartComfy(true);
-    return;
-  }
   if (!r.ok) { say("Couldn't restart ComfyUI: " + (await r.text())); return; }
   const scrim = document.createElement("div");
   scrim.className = "restart-scrim";
@@ -2730,6 +2735,7 @@ function connect() {
     let msg;
     try { msg = JSON.parse(e.data); } catch { return; }
     if (msg.type === "mmflow.clip" && msg.data?.clip) upsertClip(msg.data.clip);
+    if (msg.type === "mmflow.queue") { state.queueStopped = !!msg.data?.stopped; renderFilters(); loadQueue(true); renderGrid(); }
     if (msg.type === "mmflow.loras") { if (LM.open) { XFER.fresh.add(msg.data?.file); pollLinks(); fetchLoras(false); } else api("GET", "loras").then((r) => { OPT.loras = r.loras; LM.sizes = r.sizes || {}; }).catch(() => {}); }
     if (msg.type === "mmflow.prompts" && typeof PB !== "undefined" && PB.open && !PB.dirty) pbPollDrive();
     if (msg.type === "mmflow.refmods") {
@@ -3552,6 +3558,16 @@ const ACT = {
   },
   openDrive: () => { showAppMenu(false); openDrive(); },
   restartComfy: () => { showAppMenu(false); restartComfy(); },
+  queueSwitch: async () => {
+    const stop = !state.queueStopped;
+    try {
+      const r = await api("POST", "queue/switch", { stopped: stop });
+      state.queueStopped = r.stopped;
+      say(stop ? (r.count ? `Queue stopped: ${r.count} waiting render${r.count === 1 ? " is" : "s are"} held.` : "Queue stopped: new renders wait until you start it.")
+        : r.count ? `Queue started: ${r.count} render${r.count === 1 ? "" : "s"} back in line.` : "Queue started.");
+    } catch (error) { say(error.message); }
+    renderFilters(); loadQueue(true); renderGrid();
+  },
   closeDrive: () => closeDrive(),
   driveRefresh: () => driveFiles(true),
   driveOpen: async (name) => {
@@ -4641,6 +4657,7 @@ async function load(first = true) {
     OPT = { ...OPT, ...data.options };
     state.refs = data.images.map(fromImage);
     state.clips = data.clips.filter((c) => !deleted.has(c.id));
+    state.queueStopped = !!data.queueStopped;
     if (first) {
       driveStatus();
       loadRefmods();
