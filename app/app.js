@@ -643,10 +643,13 @@ document.addEventListener("drop", async (e) => {
   } catch (error) { say(error.message); }
 }, true);
 
+// The render ComfyUI is working on now (the clip may still say waiting for a moment as it starts).
+const activeRender = (c) => c.status === "rendering" || (c.status === "queued" && QUEUE.running.includes(c.id));
+
 // A video in the grid.
 function videoTile(c) {
   const busy = isBusy(c), failed = c.status === "failed";
-  return `<div class="tile ${state.picked.has(c.id) ? "picked" : ""}" data-clip="${c.id}">
+  return `<div class="tile ${state.picked.has(c.id) ? "picked" : ""} ${activeRender(c) ? "active" : ""}" data-clip="${c.id}">
       <div class="frame">
         <span class="pic" style="${picStyle(c.aspect, toneOf(c.id))}">${busy && c.preview ? liveVideo(c) : c.file ? `<video src="${clipUrl(c)}" muted loop playsinline preload="metadata"></video>` : ""}</span>
         <button class="tile-hit" data-act="open" data-id="${c.id}" aria-label="Open clip: ${esc(c.prompt)}"></button>
@@ -667,7 +670,7 @@ function imageTile(c) {
   const busy = isBusy(c), failed = c.status === "failed", done = c.status === "done";
   const picture = busy && c.preview ? `<img data-live="${c.id}" src="${c.preview}" alt="">` : done ? `<img src="${clipUrl(c)}" alt="" loading="lazy" draggable="false">` : "";
   // A finished image can be dragged: onto a Klein slot, or into the Video tab's prompt as an @image.
-  return `<div class="tile ${state.picked.has(c.id) ? "picked" : ""}" data-clip="${c.id}" ${done ? `draggable="true" data-drag-gen="${c.id}"` : ""}>
+  return `<div class="tile ${state.picked.has(c.id) ? "picked" : ""} ${activeRender(c) ? "active" : ""}" data-clip="${c.id}" ${done ? `draggable="true" data-drag-gen="${c.id}"` : ""}>
       <div class="frame">
         <span class="pic" style="${picStyle(shapeOf(c), toneOf(c.id))}">${picture}</span>
         <button class="tile-hit" data-act="open" data-id="${c.id}" aria-label="Open image: ${esc(c.prompt)}"></button>
