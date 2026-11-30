@@ -282,7 +282,8 @@ def recover(data):
 
 
 async def resume_after_start():
-    """Once ComfyUI answers after starting: hold what was in its queue, and put it back unless the queue is stopped."""
+    """Once ComfyUI answers after starting: what was in its queue is held, and the queue is stopped, so nothing runs
+    until Start queue."""
     for _ in range(600):
         try:
             status, _ = await comfy_link.comfy("GET", "/queue")
@@ -294,11 +295,10 @@ async def resume_after_start():
     async with _lock:
         data = read_project()
         recover(data)
+        if any(held(c) for c in data["clips"]):
+            data["queueStopped"] = True
         write_project(data)
         get_state.recovered = True
-        stopped = data.get("queueStopped")
-    if not stopped:
-        await release()
 
 
 # ---------------------------------------------------------------- page and API
@@ -527,7 +527,7 @@ async def restart_comfy(request):
     """POST: restart ComfyUI in place, as ComfyUI-Manager's Restart does (the same process, so a pod whose start
     script ends by running ComfyUI keeps running). Vision's renders survive it: see hold and resume_after_start."""
 
-    # Vision's renders, the rendering one too, are held and go back in the queue after the restart.
+    # Vision's renders, the rendering one too, are held; after the restart they wait for Start queue.
     await hold(running_too=True)
 
     def again():
@@ -783,8 +783,8 @@ async def queue(graph, extra, client_id=None):
 
 # ---- The queue's Stop and Start. A render's job is kept in queue/<clip id>.json from when it's queued until it's
 # done, failed or deleted. A held clip is waiting with no prompt id: in Vision's queue, not ComfyUI's. Stop holds
-# the waiting ones (the rendering one finishes); Restart ComfyUI holds the rendering one too, and after the restart
-# they all go back into ComfyUI's queue in their order, unless the queue was stopped.
+# the waiting ones (the rendering one finishes); Restart ComfyUI holds the rendering one too, and after any start
+# the queue is stopped with them held, until Start queue puts them back in their order.
 
 def job_file(clip_id):
     return root_dir("queue", clip_id + ".json")
