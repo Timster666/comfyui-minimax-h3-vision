@@ -553,7 +553,7 @@ function patchGrid(grid, tiles) {
 
 // A waiting or rendering tile: the eye opens its prompt and settings, the grip drags a waiting one to another place
 // in the queue, and its references are shown small (hover for a bigger look, as in the prompt bar).
-const QUEUE = { order: [], key: "" };
+const QUEUE = { order: [], key: "", asked: 0 };
 function queueBits(c) {
   const refs = (c.pictures || []).map((p) => state.refs.find((r) => r.id === p.id)).filter(Boolean);
   const moves = c.status === "queued" && QUEUE.order.length > 1 && QUEUE.order.includes(c.id);
@@ -568,13 +568,19 @@ async function loadQueue(force = false) {
   if (!force && waiting === QUEUE.key) return;
   QUEUE.key = waiting;
   if (!waiting) { QUEUE.order = []; return; }
-  try { QUEUE.order = (await api("GET", "queue")).order; } catch { return; }
+  // Only the latest answer counts: an older one arriving late would put back a queue that has moved on.
+  const asked = ++QUEUE.asked;
+  let order;
+  try { order = (await api("GET", "queue")).order; } catch { return; }
+  if (asked !== QUEUE.asked) return;
+  QUEUE.order = order;
   renderGrid();
 }
 // Waiting tiles stand in the grid in queue order (the last to run first, like the newest-first gallery), in the
 // places the waiting tiles hold.
 function inQueueOrder(clips) {
-  const at = clips.map((c, i) => (QUEUE.order.includes(c.id) ? i : -1)).filter((i) => i >= 0);
+  // Only tiles that are waiting here and in the queue's answer move; one that has started stays where it is.
+  const at = clips.map((c, i) => (c.status === "queued" && QUEUE.order.includes(c.id) ? i : -1)).filter((i) => i >= 0);
   const sorted = at.map((i) => clips[i]).sort((a, b) => QUEUE.order.indexOf(b.id) - QUEUE.order.indexOf(a.id));
   const out = clips.slice();
   at.forEach((i, k) => { out[i] = sorted[k]; });
@@ -611,6 +617,7 @@ document.addEventListener("drop", async (e) => {
   const order = QUEUE.order.filter((id) => id !== from);
   order.splice(QUEUE.order.indexOf(to), 0, from);
   try {
+    ++QUEUE.asked;
     QUEUE.order = (await api("POST", "queue", { order })).order;
     renderGrid();
     const n = QUEUE.order.indexOf(from);
