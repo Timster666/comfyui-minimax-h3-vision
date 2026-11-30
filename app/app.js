@@ -2991,6 +2991,19 @@ document.addEventListener("contextmenu", (e) => {
 });
 document.addEventListener("pointerdown", (e) => { if (menuFor && !e.target.closest("#ctx")) closeMenu(); });
 window.addEventListener("scroll", () => menuFor && closeMenu(), true);
+
+// The gallery's header (All, Import, Delete, the queue, per row) stays under the top bar: it slides away while you
+// scroll down and comes back as soon as you scroll up.
+let lastScroll = scrollY;
+window.addEventListener("scroll", () => {
+  const head = document.querySelector(".gallery-head");
+  if (!head) return;
+  document.documentElement.style.setProperty("--top-h", (document.querySelector(".top")?.offsetHeight || 49) + "px");
+  const y = scrollY, moved = y - lastScroll;
+  if (Math.abs(moved) < 4) return;
+  head.classList.toggle("away", moved > 0 && y > 80);
+  lastScroll = y;
+}, { passive: true });
 window.addEventListener("blur", () => menuFor && closeMenu());
 $("ctx").addEventListener("keydown", (e) => {
   const items = [...$("ctx").querySelectorAll("button:not(.off)")];

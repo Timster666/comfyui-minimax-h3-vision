@@ -60,7 +60,11 @@ svg { display: block; }
 .hint.imported { margin: -6px 0 14px; }
 .chip { background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 16px; min-height: 40px; font-weight: 500; }
 .chip.on { background: var(--raised); color: var(--text); border-color: var(--raised); }
-.gallery-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.gallery-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  position: sticky; top: var(--top-h, 49px); z-index: 6; background: var(--bg); margin: -10px -32px; padding: 10px 32px;
+  transition: transform .2s ease; }
+/* Scrolled down past it: it slides up under the top bar; scrolling up brings it back. */
+.gallery-head.away { transform: translateY(calc(-100% - 2px)); pointer-events: none; }
 .per-row { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .per-row input { width: 140px; }
 .per-row output { width: 14px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
