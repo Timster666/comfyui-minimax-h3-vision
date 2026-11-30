@@ -64,7 +64,7 @@ const state = {
   motionPeople: [],          // Motion's picked people: [{x, y, picture}], painted in PEOPLE_COLORS' order
   motionExtra: "",           // instructions added to the end of the prompt Vision writes for them
   motionDmd: true,           // a model that isn't a turbo gets the DMD 8-step turbo LoRA; off: its own Steps
-  enhance: { on: false, frames: 2, sharpen: "light" },   // Enhance on each new video (the prompt bar's button)
+  enhance: { on: false, frames: 2, sharpen: "light", size: 0, upscaler: "" },   // Enhance on each new video (the prompt bar's button)
   motionMarks: false,        // whether SAM 3.1 is here to mark them
   motionTurbo: {},           // per model id that Motion can use: whether it runs its own way (a turbo build)
   pickingMotion: false,      // the next video clicked in the gallery becomes Motion from
@@ -184,10 +184,15 @@ function refsFacts(c) {
   return rows.length ? `<div class="field"><span class="label">References</span><ul class="ref-facts">${rows.join("")}</ul></div>` : "";
 }
 
-// Enhance: smoother motion (RIFE frame interpolation) and a light sharpen. The prompt bar's button switches it on
+// Enhance: a bigger picture (SeedVR2 upscaling), smoother motion (RIFE frame interpolation) and a light sharpen. The prompt bar's button switches it on
 // for each new video (with the settings from its ▾); a video's menu has Enhance… for one that's done.
 const ENH = { status: null, clip: null, pick: null };
-const enhanceText = (o) => [o.frames > 1 ? (o.frames * 24) + " fps" : "", o.sharpen !== "off" ? "sharpened (" + o.sharpen + ")" : ""].filter(Boolean).join(", ") || "as they are";
+const enhanceText = (o) => [o.size ? o.size + "p" : "", o.frames > 1 ? (o.frames * 24) + " fps" : "", o.sharpen !== "off" ? "sharpened (" + o.sharpen + ")" : ""].filter(Boolean).join(", ") || "as they are";
+function enhanceFact(c) {
+  const e = c.enhance, model = (e.upscaler || "").toLowerCase().includes("7b") ? "7B" : "3B";
+  return [e.size ? `${e.size}p (SeedVR2 ${model})` : "", e.frames > 1 ? e.frames + "× · " + (c.fps || e.frames * 24) + " fps" : "Same frame rate",
+    e.sharpen !== "off" ? "sharpen " + e.sharpen : ""].filter(Boolean).join(", ");
+}
 async function loadEnhance() {
   try { ENH.status = await api("GET", "enhance"); } catch { ENH.status = null; }
   renderEnhanceBtn();
@@ -196,16 +201,28 @@ function renderEnhanceBtn() {
   $("enhanceWrap").hidden = state.tab !== "video";
   $("enhanceBtn").classList.toggle("on", !!state.enhance.on);
   $("enhanceBtn").setAttribute("aria-pressed", String(!!state.enhance.on));
-  $("enhanceBtn").title = state.enhance.on ? `Enhance is on: each new video comes out ${enhanceText(state.enhance)}. Click to switch off.` : "Enhance each new video: smoother motion and a light sharpen";
+  $("enhanceBtn").title = state.enhance.on ? `Enhance is on: each new video comes out ${enhanceText(state.enhance)}. Click to switch off.` : "Enhance each new video: bigger, smoother and sharper";
 }
 function openEnhance(clipId) {
   ENH.clip = clipId;
-  ENH.pick = { frames: state.enhance.frames, sharpen: state.enhance.sharpen };
-  const st = ENH.status || { frames: { 1: "Off", 2: "2× · 48 fps", 3: "3× · 72 fps" }, sharpen: ["off", "light", "medium", "strong"] };
+  ENH.pick = { frames: state.enhance.frames, sharpen: state.enhance.sharpen, size: state.enhance.size || 0, upscaler: state.enhance.upscaler || "" };
+  const st = ENH.status || { frames: { 1: "Off", 2: "2× · 48 fps", 3: "3× · 72 fps" }, sharpen: ["off", "light", "medium", "strong"], sizes: { 0: "Off", 1080: "1080p", 1440: "1440p" }, upscalers: [], upscaleWhy: "" };
   const c = clipId ? clipById(clipId) : null;
+  const short = c && c.width && c.height ? Math.min(c.width, c.height) : 0;
+  const ups = st.upscalers || [];
+  if (st.upscaleWhy) ENH.pick.size = 0;
+  if (!ups.includes(ENH.pick.upscaler)) ENH.pick.upscaler = ups[0] || "";
+  $("enSize").innerHTML = Object.entries(st.sizes || {}).map(([n, label]) => {
+    const big = Number(n) > 0 && short >= Number(n);
+    return `<label${big ? ' title="This video is already that big"' : ""}><input type="radio" name="enSize" value="${n}" ${Number(n) === ENH.pick.size ? "checked" : ""} ${Number(n) > 0 && (st.upscaleWhy || big) ? "disabled" : ""}>${esc(label)}</label>`;
+  }).join("");
+  const upName = (f) => { const b = f.split(/[\\/]/).pop().toLowerCase(); return (b.includes("7b") ? "7B" : "3B") + (b.includes("old") ? " (original)" : "") + (b.includes("7b") ? " · more detail, slower" : " · faster"); };
+  $("enUpscaler").innerHTML = ups.map((f) => `<option value="${esc(f)}" ${f === ENH.pick.upscaler ? "selected" : ""}>${esc(upName(f))}</option>`).join("");
+  $("enUpscalerRow").hidden = ups.length < 2;
+  $("enSizeWhy").hidden = !st.upscaleWhy; $("enSizeWhy").textContent = st.upscaleWhy || "";
   const fps = c?.fps || 24;
   $("enTitle").textContent = c ? "Enhance this video" : "Enhance";
-  $("enSub").textContent = c ? "A new video next to this one: smoother and sharper, with the same sound." : "Smoother motion and a light sharpen on each new video, in the same render. The sound stays as it is.";
+  $("enSub").textContent = c ? "A new video next to this one: bigger, smoother and sharper, with the same sound." : "A bigger picture, smoother motion and a light sharpen on each new video, in the same render. The sound stays as it is.";
   $("enOnRow").hidden = !!c;
   $("enOn").checked = !!state.enhance.on;
   $("enFrames").innerHTML = Object.entries(st.frames).map(([n, label]) => `<label><input type="radio" name="enFrames" value="${n}" ${Number(n) === ENH.pick.frames ? "checked" : ""} ${Number(n) > 1 && !st.model ? "disabled" : ""}>${c && Number(n) > 1 ? `${n}× · ${Math.round(fps * n)} fps` : esc(label)}</label>`).join("");
@@ -214,17 +231,19 @@ function openEnhance(clipId) {
   if (!st.model && ENH.pick.frames > 1) { ENH.pick.frames = 1; $("enFrames").querySelector("input[value='1']").checked = true; }
   $("enGo").textContent = c ? "Enhance" : "Done";
   $("enCancel").hidden = !c;
-  $("enFootHint").textContent = c ? "It's queued like a render and takes seconds to a minute." : "";
+  $("enFootHint").textContent = c ? "It's queued like a render: seconds to a minute, several minutes with a bigger size." : "";
   $("enhanceModal").hidden = false;
 }
 $("enhanceModal").addEventListener("change", (e) => {
   if (e.target.name === "enFrames") ENH.pick.frames = Number(e.target.value);
   if (e.target.name === "enSharpen") ENH.pick.sharpen = e.target.value;
+  if (e.target.name === "enSize") ENH.pick.size = Number(e.target.value);
+  if (e.target.id === "enUpscaler") ENH.pick.upscaler = e.target.value;
   if (!ENH.clip) {
     // From the prompt bar, the choices are the settings: kept at once.
     if (e.target.id === "enOn") state.enhance.on = e.target.checked;
     Object.assign(state.enhance, ENH.pick);
-    if (state.enhance.frames === 1 && state.enhance.sharpen === "off") state.enhance.on = false, $("enOn").checked = false;
+    if (state.enhance.frames === 1 && state.enhance.sharpen === "off" && !state.enhance.size) state.enhance.on = false, $("enOn").checked = false;
     saveUi(); renderEnhanceBtn(); $("pill").textContent = summary();
   }
 });
@@ -2458,7 +2477,7 @@ function renderClipSide(c) {
       <dt>Aspect</dt><dd>${c.aspect}</dd>
       <dt>Length</dt><dd>${c.len} s · ${snapFrames(c.len)} frames</dd>
       <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.enhance ? `
-      <dt>Enhance</dt><dd>${c.enhance.frames > 1 ? c.enhance.frames + "× · " + (c.fps || c.enhance.frames * 24) + " fps" : "Same frame rate"}${c.enhance.sharpen !== "off" ? ", sharpen " + c.enhance.sharpen : ""}</dd>` : ""}${c.took ? `
+      <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
       ${samplingFacts(c)}
@@ -2503,7 +2522,7 @@ function renderImageSide(c) {
       <dt>Resolution</dt><dd>${mpText(c.res)} (${c.width}×${c.height})</dd>
       <dt>Aspect</dt><dd>${c.edit ? "The picture's shape" : c.aspect}</dd>
       <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.enhance ? `
-      <dt>Enhance</dt><dd>${c.enhance.frames > 1 ? c.enhance.frames + "× · " + (c.fps || c.enhance.frames * 24) + " fps" : "Same frame rate"}${c.enhance.sharpen !== "off" ? ", sharpen " + c.enhance.sharpen : ""}</dd>` : ""}${c.took ? `
+      <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
       ${samplingFacts(c)}
@@ -2564,7 +2583,7 @@ function renderKleinSide(c) {
       <dt>Guidance</dt><dd>${Number(c.cfg).toFixed(1)}</dd>
       <dt>Size</dt><dd>${c.size && c.size !== "match" ? esc(c.size) : swap ? "Match the body" : "Match image 1"} · ${c.width}×${c.height} (${mpText(c.res)})</dd>
       <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.enhance ? `
-      <dt>Enhance</dt><dd>${c.enhance.frames > 1 ? c.enhance.frames + "× · " + (c.fps || c.enhance.frames * 24) + " fps" : "Same frame rate"}${c.enhance.sharpen !== "off" ? ", sharpen " + c.enhance.sharpen : ""}</dd>` : ""}${c.took ? `
+      <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
     </dl>
@@ -2617,7 +2636,7 @@ function renderPrunaSide(c) {
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Size</dt><dd>${sheet ? "Sheet" : c.size && c.size !== "match" ? esc(c.size) : list[0] ? "Match picture 1" : "1:1"} · ${c.width}×${c.height} (${mpText(c.res)})</dd>
       <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.enhance ? `
-      <dt>Enhance</dt><dd>${c.enhance.frames > 1 ? c.enhance.frames + "× · " + (c.fps || c.enhance.frames * 24) + " fps" : "Same frame rate"}${c.enhance.sharpen !== "off" ? ", sharpen " + c.enhance.sharpen : ""}</dd>` : ""}${c.took ? `
+      <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
     </dl>
@@ -3005,7 +3024,7 @@ function openMenu(id, x, y) {
       : `<button role="menuitem" data-act="menuAddToEdit" ${c.status === "done" && c.file ? "" : 'aria-disabled="true" class="off"'}>${ICON.edit}Add to edit</button>`) : ""}${kindOf(c) === "video" ? `
     <button role="menuitem" data-act="menuUseMotion" ${c.status === "done" && c.file ? "" : 'aria-disabled="true" class="off"'} title="Make a new video with this one's motion: your pictures and prompt say who performs it">${ICON.swap}Use its motion</button>
     <button role="menuitem" data-act="menuSwap" ${c.status === "done" && c.file ? "" : 'aria-disabled="true" class="off"'} title="Put the person from a picture into this video, with its motion and sound">${ICON.swap}Swap character…</button>
-    <button role="menuitem" data-act="menuEnhance" ${c.status === "done" && c.file ? "" : 'aria-disabled="true" class="off"'} title="Smoother motion and a light sharpen, as a new video">${ICON.plus}Enhance…</button>
+    <button role="menuitem" data-act="menuEnhance" ${c.status === "done" && c.file ? "" : 'aria-disabled="true" class="off"'} title="Bigger, smoother and sharper, as a new video">${ICON.plus}Enhance…</button>
     <button role="menuitem" data-act="menuRefmod" ${c.status === "done" && c.file && RM.installed ? "" : 'aria-disabled="true" class="off"'} title="${RM.installed ? "Save this video's style, look or motion as a RefMod, to use in other videos" : "RefMods need the ComfyUI-MiniMaxH3Mod node pack: on RunPod, set ENABLE_REFMOD=true."}">${ICON.plus}Make a RefMod from it…</button>
     <button role="menuitem" data-act="menuFaces" ${c.status === "done" && c.file ? "" : 'aria-disabled="true" class="off"'} title="${esc(FACES.why || "Re-render small faces up close and put them back, as a new clip")}">${ICON.face}Refine faces…</button>` : ""}
 ${plainVideo(c) ? "" : `

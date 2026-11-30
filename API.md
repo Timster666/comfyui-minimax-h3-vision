@@ -66,7 +66,10 @@ state: leave it alone; `PUT /mmflow/api/ui` is Vision's) and `edit` (its editor)
   "prompt": "The woman in <Picture 1> walks along the beach at dusk.",
   "pictures": ["i1a2b3c4d5"],   // reference ids, in order (optional: leave out for no references)
   "client_id": "myui-x7f3",     // your WebSocket's clientId, so live previews reach you (optional)
-  "enhance": { "on": true, "frames": 2, "sharpen": "light" },   // optional: smoother (2 or 3× the frames, 1 = off) and sharper
+  "enhance": { "on": true, "frames": 2, "sharpen": "light", "size": 0 },   // optional: bigger (size 1080 or 1440, the
+                                                                        // shorter side; 0 = off; "upscaler": a file from
+                                                                        // GET enhance), smoother (2 or 3× the frames,
+                                                                        // 1 = off) and sharper
   "settings": {
     "model": "MiniMax H3 Turbo", // a model's name from options.models
     "aspect": "16:9",
@@ -107,7 +110,8 @@ A clip record (the fields you'll use):
                                                  // the references, in order; original: the uploaded file's name
   "silent": true,                                // only when saved without sound
   "took": 192.4,                                 // seconds it rendered (without queue wait), once done
-  "enhance": { "frames": 2, "sharpen": "light" }, "fps": 48   // when enhanced; "from": the video it was made from
+  "enhance": { "frames": 2, "sharpen": "light", "size": 1080, "upscaler": "seedvr2_3b_int8_convrot.safetensors" },
+  "fps": 48   // when enhanced; "from": the video it was made from. width/height stay the render's size
 }
 ```
 
@@ -155,9 +159,12 @@ cut to the render's length.
 - `POST /mmflow/api/preview`: the same body as generate; replies with what H3 would get (prompt texts, pictures,
   reference videos, model files) without rendering.
 - `GET /mmflow/api/loras`: the LoRA list again (after adding one).
-- `GET /mmflow/api/enhance`: whether smoother motion can run (`model`, the frame interpolation file, or null with `why`)
-  and the choices. `POST /mmflow/api/clips/{id}/enhance` `{"frames": 1|2|3, "sharpen": "off|light|medium|strong"}`:
-  a finished video enhanced into a new clip.
+- `GET /mmflow/api/enhance`: whether smoother motion can run (`model`, the frame interpolation file, or null with `why`),
+  whether upscaling can (`upscalers`, the SeedVR2 files, 3B first; `upscaleWhy`, null when it can) and the choices
+  (`frames`, `sharpen`, `sizes`). `POST /mmflow/api/clips/{id}/enhance`
+  `{"frames": 1|2|3, "sharpen": "off|light|medium|strong", "size": 0|1080|1440, "upscaler": "<file>"}`: a finished video
+  enhanced into a new clip. Upscaling runs first; it's skipped when the video is already that big (a 400 when there's
+  nothing else to do).
 - `GET /mmflow/api/queue`: `{"order": [clip ids], "running": [clip ids], "stopped"}`: the waiting clips, the next
   to run first (held ones after), and those ComfyUI has started (their clip may still say queued for a moment).
   `POST /mmflow/api/queue` `{"order": [clip ids]}`: run those waiting clips in that order (they swap places among
