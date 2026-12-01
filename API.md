@@ -79,6 +79,9 @@ state: leave it alone; `PUT /mmflow/api/ui` is Vision's) and `edit` (its editor)
     "seedMode": "random",        // or "fixed" with "seed": 1234
     "loras": [{ "name": "MiniMax H3/x.safetensors", "strength": 1.0, "on": true }],
     "sound": true,               // false: saved without sound
+    "refine": { "size": 1080, "strength": 0.3 },  // optional Refine pass: a second, light H3 pass at 1080 or 1440
+                                 // (the shorter side; 0 = off); strength 0.15-0.7, default from GET refine.
+                                 // Skipped when the render is already that big, and with motion
     "sampler": null, "scheduler": null            // optional; null is the model's own
   }
 }
@@ -111,7 +114,10 @@ A clip record (the fields you'll use):
   "silent": true,                                // only when saved without sound
   "took": 192.4,                                 // seconds it rendered (without queue wait), once done
   "enhance": { "frames": 2, "sharpen": "light", "size": 1080, "upscaler": "seedvr2_3b_int8_convrot.safetensors" },
-  "fps": 48   // when enhanced; "from": the video it was made from. width/height stay the render's size
+  "fps": 48,  // when enhanced; "from": the video it was made from. width/height stay the render's size
+  "refine": { "size": 1080, "strength": 0.3, "steps": 3, "width": 1888, "height": 1088, "upscaler": "…" | null }
+              // when it had a Refine pass: the size it came out. While it runs, the second pass reports progress
+              // on node "158" (after the first pass's "15")
 }
 ```
 
@@ -159,6 +165,8 @@ cut to the render's length.
 - `POST /mmflow/api/preview`: the same body as generate; replies with what H3 would get (prompt texts, pictures,
   reference videos, model files) without rendering.
 - `GET /mmflow/api/loras`: the LoRA list again (after adding one).
+- `GET /mmflow/api/refine`: the Refine pass's choices (`sizes`, `range`, `steps`), its default `strength`, and
+  `upscaler`: the trained H3 latent upscaler, or null (then it draws up with bicubic, `why` says so).
 - `GET /mmflow/api/enhance`: whether smoother motion can run (`model`, the frame interpolation file, or null with `why`),
   whether upscaling can (`upscalers`, the SeedVR2 files, 3B first; `upscaleWhy`, null when it can) and the choices
   (`frames`, `sharpen`, `sizes`). `POST /mmflow/api/clips/{id}/enhance`

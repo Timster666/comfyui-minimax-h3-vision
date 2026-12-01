@@ -417,11 +417,58 @@ class PasteCrop(io.ComfyNode):
         return io.NodeOutput(out)
 
 
+class RefineLatent(io.ComfyNode):
+    """The middle of a two-pass render (the Refine pass): the first pass's picture drawn up to the bigger size, by
+    a trained H3 latent upscaler when there is one (ComfyUI's own MiniMax H3 Latent Upscale With Model) or bicubic
+    per frame, and the sound held exactly: a nested noise mask, ones for the picture and zeros for the sound, so the
+    second pass redraws the picture while the sampler puts the first pass's sound back every step. The idea and the
+    reason for the mask are from roadmaus' ComfyUI-Continuity (MIT) and Tr1dae's ComfyUI-MiniMaxH3_LatentUpscaler."""
+
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MMVisionRefineLatent",
+            display_name="Vision Refine Latent",
+            category=CATEGORY,
+            description="Upscale the picture of a MiniMax H3 AV latent for a second, partial pass, keeping its sound.",
+            inputs=[io.Latent.Input("samples"),
+                    io.Int.Input("width", default=1920, min=32, max=8192, step=32),
+                    io.Int.Input("height", default=1088, min=32, max=8192, step=32),
+                    io.LatentUpscaleModel.Input("upscale_model", optional=True)],
+            outputs=[io.Latent.Output()],
+        )
+
+    @classmethod
+    def execute(cls, samples, width, height, upscale_model=None) -> io.NodeOutput:
+        import comfy.nested_tensor
+        import comfy.utils
+        latents = samples["samples"]
+        if not getattr(latents, "is_nested", False):
+            raise ValueError("Refine needs MiniMax H3's latent with its sound (a video and audio pair).")
+        if upscale_model is not None:
+            from comfy_extras.nodes_minimax_h3 import MiniMaxH3LatentUpscaleWithModel
+            latents = MiniMaxH3LatentUpscaleWithModel.execute(upscale_model, {"samples": latents}, width, height).args[0]["samples"]
+            video, audio = latents.unbind()
+        else:
+            video, audio = latents.unbind()
+            # Per frame, like a hires fix: across frames it would smear the motion.
+            b, c, t = video.shape[:3]
+            flat = video.movedim(2, 1).reshape(b * t, c, *video.shape[3:])
+            flat = comfy.utils.common_upscale(flat, width // 16, height // 16, "bicubic", "disabled")
+            video = flat.reshape(b, t, c, *flat.shape[2:]).movedim(1, 2)
+        out = {k: v for k, v in samples.items() if k != "noise_mask"}
+        out["samples"] = comfy.nested_tensor.NestedTensor((video, audio))
+        out["noise_mask"] = comfy.nested_tensor.NestedTensor(
+            (torch.ones_like(video, dtype=torch.float32), torch.zeros_like(audio, dtype=torch.float32)))
+        return io.NodeOutput(out)
+
+
 NODE_CLASS_MAPPINGS = {"MMVisionLoadStill": LoadStill, "MMVisionLoadVideo": LoadVideo, "MMVisionLoadGuide": LoadGuide, "MMVisionMarkPeople": MarkPeople, "MMVisionLora": Lora, "MMVisionHyperFlowLoader": HyperFlowLoader,
                        "MMVisionHyperFlowSigmas": HyperFlowSigmas, "MMVisionLivePreview": LivePreview,
-                       "MMVisionLoadMask": LoadMask, "MMVisionCropToMask": CropToMask, "MMVisionPasteCrop": PasteCrop}
+                       "MMVisionLoadMask": LoadMask, "MMVisionCropToMask": CropToMask, "MMVisionPasteCrop": PasteCrop,
+                       "MMVisionRefineLatent": RefineLatent}
 NODE_DISPLAY_NAME_MAPPINGS = {"MMVisionLoadStill": "Vision Load Still", "MMVisionLoadVideo": "Vision Load Video", "MMVisionLoadGuide": "Vision Load Guide Video", "MMVisionMarkPeople": "Vision Mark People", "MMVisionLora": "Vision H3 LoRA",
                               "MMVisionHyperFlowLoader": "Vision HyperFlow Loader",
                               "MMVisionHyperFlowSigmas": "Vision HyperFlow Sigmas", "MMVisionLivePreview": "Vision Live Preview",
                               "MMVisionLoadMask": "Vision Load Mask", "MMVisionCropToMask": "Vision Crop To Mask",
-                              "MMVisionPasteCrop": "Vision Paste Crop"}
+                              "MMVisionPasteCrop": "Vision Paste Crop", "MMVisionRefineLatent": "Vision Refine Latent"}
