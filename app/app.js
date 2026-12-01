@@ -235,14 +235,18 @@ function openEnhance(clipId) {
   $("enhanceModal").hidden = false;
 }
 $("enhanceModal").addEventListener("change", (e) => {
-  if (e.target.name === "enFrames") ENH.pick.frames = Number(e.target.value);
-  if (e.target.name === "enSharpen") ENH.pick.sharpen = e.target.value;
-  if (e.target.name === "enSize") ENH.pick.size = Number(e.target.value);
-  if (e.target.id === "enUpscaler") ENH.pick.upscaler = e.target.value;
+  // Each choice is remembered as it's made, from the prompt bar or from a video's Enhance…: the next Enhance
+  // window (and each new video, when Enhance is on) starts from it.
+  const picked = { enFrames: ["frames", Number], enSharpen: ["sharpen", String], enSize: ["size", Number] }[e.target.name]
+    || (e.target.id === "enUpscaler" ? ["upscaler", String] : null);
+  if (picked) {
+    ENH.pick[picked[0]] = picked[1](e.target.value);
+    state.enhance[picked[0]] = ENH.pick[picked[0]];
+    saveUi();
+  }
   if (!ENH.clip) {
     // From the prompt bar, the choices are the settings: kept at once.
     if (e.target.id === "enOn") state.enhance.on = e.target.checked;
-    Object.assign(state.enhance, ENH.pick);
     if (state.enhance.frames === 1 && state.enhance.sharpen === "off" && !state.enhance.size) state.enhance.on = false, $("enOn").checked = false;
     saveUi(); renderEnhanceBtn(); $("pill").textContent = summary();
   }
