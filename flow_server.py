@@ -29,7 +29,7 @@ import uuid
 
 from aiohttp import web
 
-from . import clip_info, comfy_link, edit_media, edit_project, enhance, face_refine, gdrive, swap, refmod_bridge, h3_graph, klein_bridge, lora_in, model_store, moss_bridge, ph3_bridge
+from . import clip_info, comfy_link, edit_media, edit_project, enhance, refine, face_refine, gdrive, swap, refmod_bridge, h3_graph, klein_bridge, lora_in, model_store, moss_bridge, ph3_bridge
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP_DIR = os.path.join(HERE, "app")
@@ -995,6 +995,8 @@ async def generate(request):
             clip["refmods"] = refmods
         if s.get("sound") is False:
             clip["silent"] = True
+        if refine.clean(s.get("refine")):
+            clip["refine"] = refine.clean(s.get("refine"))
         if (body.get("enhance") or {}).get("on"):
             try:
                 clip["enhance"] = enhance.clean(body["enhance"])
@@ -1041,6 +1043,7 @@ async def generate(request):
                                     "extra": " ".join(str(body.get("motionExtra") or "").split())[:1000] or None if people and not prompt else None,
                                     "described": bool(people and not prompt and swap.describer()), "dmd": dmd}})
             clip.pop("refmods", None)
+            clip.pop("refine", None)   # Motion renders on its own graph
 
     try:
         if motion:
@@ -1058,8 +1061,15 @@ async def generate(request):
         if clip.get("silent"):
             # Saved without sound: H3 still makes its audio with the picture, it just isn't kept.
             graph["18"]["inputs"].pop("audio", None)
+        if clip.get("refine"):
+            ran = refine.apply(graph, clip, clip["refine"])
+            if ran:
+                clip["refine"] = ran
+            else:
+                clip.pop("refine")
         if clip.get("enhance"):
-            clip["fps"] = enhance.apply(graph, clip["enhance"], short=min(clip.get("width") or 0, clip.get("height") or 0))
+            size = clip.get("refine") or clip
+            clip["fps"] = enhance.apply(graph, clip["enhance"], short=min(size.get("width") or 0, size.get("height") or 0))
         clip["prompt_id"] = await queue(graph, clip_info.extra_data(clip), body.get("client_id"))
     except h3_graph.Missing as error:
         raise web.HTTPBadRequest(text=str(error))
@@ -1764,6 +1774,11 @@ async def faces(request):
     return web.json_response({"clip": clip})
 
 
+async def refine_route(request):
+    """GET /refine: the Refine pass's choices, and whether the trained H3 latent upscaler is here."""
+    return web.json_response(refine.status())
+
+
 async def enhance_route(request):
     """GET /enhance: whether upscaling and smoother motion can run here (the models), and the choices.
     POST /clips/{id}/enhance {frames, sharpen, size, upscaler}: a finished video, bigger, smoother and/or sharper,
@@ -2285,6 +2300,7 @@ ROUTES = (
     ("GET", "/mmflow/api/faces", faces),
     ("POST", "/mmflow/api/clips/{id}/faces", faces),
     ("GET", "/mmflow/api/enhance", enhance_route),
+    ("GET", "/mmflow/api/refine", refine_route),
     ("POST", "/mmflow/api/clips/{id}/enhance", enhance_route),
     ("GET", "/mmflow/api/swap", swaps),
     ("POST", "/mmflow/api/clips/{id}/swap", swaps),

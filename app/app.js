@@ -428,7 +428,8 @@ function summary() {
       ...(state.motionTurbo[modelOf(s.model)?.id] === false ? [(state.motionDmd ? 8 : s.steps) + " steps"] : []), mpText(s.res), "the video's shape and length", s.seedMode === "fixed" ? "Seed " + s.seed : "Random seed",
       n + (n === 1 ? " LoRA" : " LoRAs"), ...(s.sound === false ? ["No sound"] : []), ...(state.enhance.on ? ["Enhance"] : [])].join(" · ");
   return [model, s.steps + " steps", ...(isImage() ? ["Guidance " + s.cfg] : []), mpText(s.res), s.aspect, ...(isImage() ? [] : [s.len + " s"]),
-    s.seedMode === "fixed" ? "Seed " + s.seed : "Random seed", n + (n === 1 ? " LoRA" : " LoRAs"), ...(!isImage() && s.sound === false ? ["No sound"] : []),
+    s.seedMode === "fixed" ? "Seed " + s.seed : "Random seed", n + (n === 1 ? " LoRA" : " LoRAs"),
+    ...(state.tab === "video" && refineOf(s).size ? ["Refine " + refineOf(s).size + "p"] : []), ...(!isImage() && s.sound === false ? ["No sound"] : []),
     ...(state.tab === "video" && state.enhance.on ? ["Enhance"] : [])].join(" · ");
 }
 
@@ -443,6 +444,8 @@ function progressText(c) {
   }
   if (c.status === "failed") return "Render failed";
   if (!c.step) return c.enhance ? "Enhancing the prompt, loading the model…" : "Loading the model…";
+  if (c.refine && c.step >= c.steps && (c.refineStep || 0) < (c.refine.steps || 0))
+    return c.refineStep ? `Refining · step ${c.refineStep} of ${c.refine.steps}` : `Refining to ${c.refine.size}p…`;
   if (c.step >= c.steps) return kindOf(c) === "image" ? "Finishing the image…" : "Finishing the video…";
   return "Step " + c.step + " of " + c.steps;
 }
@@ -1850,7 +1853,7 @@ function renderSettings() {
       </div>
     </div>
 
-    ${state.tab === "video" ? soundField(s) : ""}
+    ${state.tab === "video" ? refineField(s) + soundField(s) : ""}
     ${lorasField(s)}
     ${state.tab === "video" ? refmodsField(s) : ""}
 
@@ -2333,6 +2336,33 @@ function samplingFields(s, model) {
     </div>`;
 }
 
+// Refine pass: H3 renders, the picture is drawn up to 1080p or 1440p in H3's own latent, and H3 renders over it
+// again lightly at that size (same prompt, references, LoRAs; the sound kept).
+const REF = { status: null };
+async function loadRefine() {
+  try { REF.status = await api("GET", "refine"); } catch { REF.status = null; }
+  if (state.tab === "video") render();
+}
+const refineOf = (s) => ({ size: 0, ...(s.refine || {}) });
+function refineStrength(s) { const r = refineOf(s); return r.strength ?? (REF.status ? REF.status.strength : 0.3); }
+function refineField(s) {
+  const st = REF.status || { sizes: { 0: "Off", 1080: "1080p", 1440: "1440p" }, range: [0.15, 0.7], why: null, steps: 3 };
+  if (state.motion && motionSource(state.motion)) return `<div class="field"><span class="label">Refine pass</span>
+      <span class="hint">Not with Motion from…: it renders on its own graph.</span></div>`;
+  const r = refineOf(s), str = refineStrength(s);
+  const short = Math.min(...videoDims(s.aspect, s.res));
+  return `<div class="field">
+      <span class="label">Refine pass</span>
+      <div class="en-choices">${Object.entries(st.sizes).map(([n, label]) => {
+        const small = Number(n) > 0 && short >= Number(n);
+        return `<label${small ? ' title="The render is already that big"' : ""}><input type="radio" name="refineSize" data-change="refineSize" value="${n}" ${Number(n) === r.size ? "checked" : ""} ${small ? "disabled" : ""}>${esc(label)}</label>`;
+      }).join("")}</div>
+      ${r.size ? `<div class="field-head"><label class="label" for="refineStrength">Strength</label><span class="value">${str.toFixed(2)}</span></div>
+      <input type="range" id="refineStrength" data-change="refineStrength" min="${st.range[0]}" max="${st.range[1]}" step="0.05" value="${str}">` : ""}
+      <span class="hint">A second, light H3 pass at the bigger size: real detail from H3 with the same prompt, references and LoRAs, and the same sound. Higher strength adds more but can change small things (hands, mouths). It takes about as long again as the render${r.size === 1440 ? ", and 1440p much longer" : ""}.</span>
+      ${r.size && st.why ? `<span class="hint bad-hint">${esc(st.why)}</span>` : ""}
+    </div>`;
+}
 function soundField(s) {
   const on = s.sound !== false;
   return `<div class="field">
@@ -2476,7 +2506,8 @@ function renderClipSide(c) {
       <dt>Resolution</dt><dd>${mpText(c.res)} (${c.width}×${c.height})</dd>
       <dt>Aspect</dt><dd>${c.aspect}</dd>
       <dt>Length</dt><dd>${c.len} s · ${snapFrames(c.len)} frames</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.enhance ? `
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.refine ? `
+      <dt>Refine</dt><dd>${c.refine.size}p (${c.refine.width}×${c.refine.height}), strength ${Number(c.refine.strength).toFixed(2)}, ${c.refine.steps} steps</dd>` : ""}${c.enhance ? `
       <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
@@ -2521,7 +2552,8 @@ function renderImageSide(c) {
       <dt>Guidance</dt><dd>${Number(c.cfg).toFixed(1)}</dd>
       <dt>Resolution</dt><dd>${mpText(c.res)} (${c.width}×${c.height})</dd>
       <dt>Aspect</dt><dd>${c.edit ? "The picture's shape" : c.aspect}</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.enhance ? `
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.refine ? `
+      <dt>Refine</dt><dd>${c.refine.size}p (${c.refine.width}×${c.refine.height}), strength ${Number(c.refine.strength).toFixed(2)}, ${c.refine.steps} steps</dd>` : ""}${c.enhance ? `
       <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
@@ -2582,7 +2614,8 @@ function renderKleinSide(c) {
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Guidance</dt><dd>${Number(c.cfg).toFixed(1)}</dd>
       <dt>Size</dt><dd>${c.size && c.size !== "match" ? esc(c.size) : swap ? "Match the body" : "Match image 1"} · ${c.width}×${c.height} (${mpText(c.res)})</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.enhance ? `
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.refine ? `
+      <dt>Refine</dt><dd>${c.refine.size}p (${c.refine.width}×${c.refine.height}), strength ${Number(c.refine.strength).toFixed(2)}, ${c.refine.steps} steps</dd>` : ""}${c.enhance ? `
       <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
@@ -2635,7 +2668,8 @@ function renderPrunaSide(c) {
       <dt>Enhance</dt><dd>${c.enhance ? "On" : "Off"}</dd>
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Size</dt><dd>${sheet ? "Sheet" : c.size && c.size !== "match" ? esc(c.size) : list[0] ? "Match picture 1" : "1:1"} · ${c.width}×${c.height} (${mpText(c.res)})</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.enhance ? `
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.refine ? `
+      <dt>Refine</dt><dd>${c.refine.size}p (${c.refine.width}×${c.refine.height}), strength ${Number(c.refine.strength).toFixed(2)}, ${c.refine.steps} steps</dd>` : ""}${c.enhance ? `
       <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
       <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
@@ -2731,13 +2765,15 @@ function showProgress(clip) {
 
 /* A real render's steps and its moving preview come from ComfyUI as it samples. */
 const SAMPLER_NODE = "15";
+const REFINE_NODE = "158";   // the Refine pass's sampler (refine.py)
 
 function onProgress(d) {
   const clip = state.clips.find((c) => c.prompt_id && c.prompt_id === d.prompt_id);
-  if (!clip || !isBusy(clip) || String(d.node) !== SAMPLER_NODE) return;
+  if (!clip || !isBusy(clip) || (String(d.node) !== SAMPLER_NODE && String(d.node) !== REFINE_NODE)) return;
   const wasQueued = clip.status === "queued";
   clip.status = "rendering";
-  clip.step = Math.max(clip.step || 0, Number(d.value) || 0);
+  if (String(d.node) === REFINE_NODE) clip.refineStep = Math.max(clip.refineStep || 0, Number(d.value) || 0), clip.step = clip.steps;
+  else clip.step = Math.max(clip.step || 0, Number(d.value) || 0);
   if (wasQueued) redrawClip(); else showProgress(clip);
 }
 
@@ -4044,7 +4080,8 @@ const ACT = {
     const model = tabOpt().models.some((m) => m.name === c.model) ? c.model : state.settings.model;
     Object.assign(state.settings, { model, steps: c.steps, res: c.res, aspect: c.aspect, seedMode: "random",
       loras: c.loras.map((l) => ({ id: l.name, name: l.name, strength: l.strength, on: true })) },
-      kindOf(c) === "image" ? { cfg: c.cfg } : { len: c.len, refmods: (c.refmods || []).filter((m) => RM.files.includes(m.file)), sound: !c.silent },
+      kindOf(c) === "image" ? { cfg: c.cfg } : { len: c.len, refmods: (c.refmods || []).filter((m) => RM.files.includes(m.file)), sound: !c.silent,
+        refine: c.refine ? { size: c.refine.size, strength: c.refine.strength } : { size: 0 } },
       { sampler: c.sampler || "", scheduler: c.scheduler || "" });
     if (kindOf(c) === "video") state.motion = c.motion && motionSource(c.motion.from) ? c.motion.from : null;
     if (c.motion?.method) state.motionMethod = c.motion.method;
@@ -4176,6 +4213,8 @@ const CHANGE = {
   motionDmd: (el) => { state.motionDmd = el.checked; renderSettings(); $("pill").textContent = summary(); saveUi(); },
   peoplePicture: (el) => { state.motionPeople[Number(el.dataset.index)].picture = Number(el.value); saveUi(); },
   sheetRole: (el) => { state.prunaSheet.roles[Number(el.dataset.id)] = el.value; render(); saveUi(); },
+  refineSize: (el) => { state.settings.refine = { ...refineOf(state.settings), size: Number(el.value) }; render(); $("pill").textContent = summary(); saveUi(); },
+  refineStrength: (el) => { state.settings.refine = { ...refineOf(state.settings), strength: Number(el.value) }; render(); saveUi(); },
   sampler: (el) => { state.settings.sampler = el.value; render(); },
   scheduler: (el) => { state.settings.scheduler = el.value; render(); },
   seed: (el) => { const v = el.value.replace(/\D/g, "").slice(0, 10); state.settings.seed = v ? Number(v) : 0; render(); },
@@ -4824,6 +4863,7 @@ async function load(first = true) {
       driveStatus();
       loadRefmods();
       loadEnhance();
+      loadRefine();
       loadFaces();
       loadMotionStatus().then(render);
       const ui = data.ui || {};
