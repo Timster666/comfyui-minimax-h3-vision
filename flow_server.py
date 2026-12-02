@@ -29,7 +29,7 @@ import uuid
 
 from aiohttp import web
 
-from . import clip_info, comfy_link, edit_media, edit_project, enhance, refine, face_refine, gdrive, swap, refmod_bridge, h3_graph, klein_bridge, lora_in, model_store, moss_bridge, ph3_bridge
+from . import clip_info, comfy_link, edit_media, edit_project, enhance, refine, speed, face_refine, gdrive, swap, refmod_bridge, h3_graph, klein_bridge, lora_in, model_store, moss_bridge, ph3_bridge
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP_DIR = os.path.join(HERE, "app")
@@ -1774,6 +1774,14 @@ async def faces(request):
     return web.json_response({"clip": clip})
 
 
+async def speed_route(request):
+    """GET /speed: the Speed settings and what this ComfyUI offers. PUT {attention, compile}: change them (for
+    every render from now on, held ones included)."""
+    if request.method == "PUT":
+        speed.write(await request.json())
+    return web.json_response(speed.status())
+
+
 async def refine_route(request):
     """GET /refine: the Refine pass's choices, and whether the trained H3 latent upscaler is here."""
     return web.json_response(refine.status())
@@ -2301,6 +2309,8 @@ ROUTES = (
     ("POST", "/mmflow/api/clips/{id}/faces", faces),
     ("GET", "/mmflow/api/enhance", enhance_route),
     ("GET", "/mmflow/api/refine", refine_route),
+    ("GET", "/mmflow/api/speed", speed_route),
+    ("PUT", "/mmflow/api/speed", speed_route),
     ("POST", "/mmflow/api/clips/{id}/enhance", enhance_route),
     ("GET", "/mmflow/api/swap", swaps),
     ("POST", "/mmflow/api/clips/{id}/swap", swaps),
