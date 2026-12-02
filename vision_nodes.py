@@ -463,12 +463,41 @@ class RefineLatent(io.ComfyNode):
         return io.NodeOutput(out)
 
 
+class Attention(io.ComfyNode):
+    """The attention a model renders with, picked from the ones ComfyUI has registered (Sage, Flash, xformers, …):
+    Vision's Speed settings, per model rather than ComfyUI's launch flag."""
+
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MMVisionAttention",
+            display_name="Vision Attention",
+            category=CATEGORY,
+            description="Render this model with one of the attention implementations installed in ComfyUI.",
+            inputs=[io.Model.Input("model"),
+                    io.String.Input("backend", default="pytorch",
+                                    tooltip="ComfyUI's name for it: sage, sage3, flash, xformers, comfy_kitchen_int8, pytorch")],
+            outputs=[io.Model.Output()],
+        )
+
+    @classmethod
+    def execute(cls, model, backend) -> io.NodeOutput:
+        from comfy.ldm.modules import attention
+        function = attention.get_attention_function(backend, None)
+        if function is None:
+            raise ValueError("%s attention isn't installed in this ComfyUI: pick another in Vision's Speed settings." % backend)
+        m = model.clone()
+        m.set_model_optimized_attention(function)
+        return io.NodeOutput(m)
+
+
 NODE_CLASS_MAPPINGS = {"MMVisionLoadStill": LoadStill, "MMVisionLoadVideo": LoadVideo, "MMVisionLoadGuide": LoadGuide, "MMVisionMarkPeople": MarkPeople, "MMVisionLora": Lora, "MMVisionHyperFlowLoader": HyperFlowLoader,
                        "MMVisionHyperFlowSigmas": HyperFlowSigmas, "MMVisionLivePreview": LivePreview,
                        "MMVisionLoadMask": LoadMask, "MMVisionCropToMask": CropToMask, "MMVisionPasteCrop": PasteCrop,
-                       "MMVisionRefineLatent": RefineLatent}
+                       "MMVisionRefineLatent": RefineLatent, "MMVisionAttention": Attention}
 NODE_DISPLAY_NAME_MAPPINGS = {"MMVisionLoadStill": "Vision Load Still", "MMVisionLoadVideo": "Vision Load Video", "MMVisionLoadGuide": "Vision Load Guide Video", "MMVisionMarkPeople": "Vision Mark People", "MMVisionLora": "Vision H3 LoRA",
                               "MMVisionHyperFlowLoader": "Vision HyperFlow Loader",
                               "MMVisionHyperFlowSigmas": "Vision HyperFlow Sigmas", "MMVisionLivePreview": "Vision Live Preview",
                               "MMVisionLoadMask": "Vision Load Mask", "MMVisionCropToMask": "Vision Crop To Mask",
-                              "MMVisionPasteCrop": "Vision Paste Crop", "MMVisionRefineLatent": "Vision Refine Latent"}
+                              "MMVisionPasteCrop": "Vision Paste Crop", "MMVisionRefineLatent": "Vision Refine Latent",
+                              "MMVisionAttention": "Vision Attention"}

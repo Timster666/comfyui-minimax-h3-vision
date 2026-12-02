@@ -188,6 +188,30 @@ function refsFacts(c) {
 // for each new video (with the settings from its ▾); a video's menu has Enhance… for one that's done.
 const ENH = { status: null, clip: null, pick: null };
 const enhanceText = (o) => [o.size ? o.size + "p" : "", o.frames > 1 ? (o.frames * 24) + " fps" : "", o.sharpen !== "off" ? "sharpened (" + o.sharpen + ")" : ""].filter(Boolean).join(", ") || "as they are";
+// Speed: attention and torch compile, for every render (speed.py). Saved on the server at each change.
+const SPD = { status: null };
+function renderSpeed() {
+  const st = SPD.status || { attention: "auto", compile: false, backends: {}, compileWhy: null, attentionWhy: null };
+  const choices = { auto: "ComfyUI's choice", ...st.backends };
+  $("spAttention").innerHTML = Object.entries(choices).map(([name, label]) =>
+    `<label><input type="radio" name="spAttention" value="${esc(name)}" ${name === st.attention ? "checked" : ""}>${esc(label)}</label>`).join("");
+  $("spAttentionWhy").hidden = !st.attentionWhy; $("spAttentionWhy").textContent = st.attentionWhy || "";
+  $("spCompile").checked = !!st.compile; $("spCompile").disabled = !!st.compileWhy;
+  $("spCompileWhy").hidden = !st.compileWhy; $("spCompileWhy").textContent = st.compileWhy || "";
+}
+async function openSpeed() {
+  $("speedModal").hidden = false;
+  renderSpeed();
+  try { SPD.status = await api("GET", "speed"); renderSpeed(); } catch (e) { say(e.message); }
+}
+$("speedModal").addEventListener("change", async (e) => {
+  if (!SPD.status) return;
+  const next = { attention: SPD.status.attention, compile: SPD.status.compile };
+  if (e.target.name === "spAttention") next.attention = e.target.value;
+  if (e.target.id === "spCompile") next.compile = e.target.checked;
+  try { SPD.status = await api("PUT", "speed", next); } catch (err) { say(err.message); }
+  renderSpeed();
+});
 function enhanceFact(c) {
   const e = c.enhance, model = (e.upscaler || "").toLowerCase().includes("7b") ? "7B" : "3B";
   return [e.size ? `${e.size}p (SeedVR2 ${model})` : "", e.frames > 1 ? e.frames + "× · " + (c.fps || e.frames * 24) + " fps" : "Same frame rate",
@@ -3724,6 +3748,8 @@ const ACT = {
   // Not installed: open the Models page at this tab's models.
   whyMissing: () => { say(missingWhy()); openModels(state.tab); },
   openModels: () => { showAppMenu(false); openModels(); },
+  openSpeed: () => { showAppMenu(false); openSpeed(); },
+  speedClose: () => { $("speedModal").hidden = true; },
   makeRefmod: () => openRefmodMaker(),
   menuRefmod: () => { const c = motionSource(closeMenu()); if (c) openRefmodMaker(c.id); },
   refmodSync: () => { RM.drive = { ...RM.drive, state: "syncing" }; render(); loadRefmods(true); },

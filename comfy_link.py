@@ -45,8 +45,9 @@ def _why(data):
 
 
 async def queue_prompt(graph, extra_data=None, client_id=None):
-    """Put a graph in ComfyUI's queue. Returns the prompt id."""
-    payload = {"prompt": graph, "extra_data": extra_data or {}}
+    """Put a graph in ComfyUI's queue, with the Speed settings in it. Returns the prompt id."""
+    from . import speed
+    payload = {"prompt": speed.apply(graph), "extra_data": extra_data or {}}
     if client_id:
         payload["client_id"] = client_id
     status, data = await comfy("POST", "/prompt", payload)
