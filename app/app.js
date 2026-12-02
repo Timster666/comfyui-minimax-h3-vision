@@ -5003,7 +5003,7 @@ document.addEventListener("mouseout", (e) => { if (e.target.closest?.(".ref-pic"
 document.addEventListener("dragstart", hidePeek, true);
 document.addEventListener("pointerdown", hidePeek, true);
 
-// The prompt box's height. By itself it grows with the text, up to 40% of the window, and longer text
+// The prompt box's height. By itself it grows with the text, until the prompt window is 40% of the window, and longer text
 // scrolls. Dragging the handle in its top-right corner sets a height of your own (up makes it taller)
 // and a width (sideways; it stays centred), smaller than the text if you like. They last for the session.
 const PROMPT_SIZE = "mmvision.prompt-size";
@@ -5019,7 +5019,10 @@ function fitPrompt() {
   let height = promptSize?.height;
   if (!height) {
     root.setProperty("--prompt-box", PROMPT_MIN + "px");   // measure the text at the smallest box
-    height = Math.min(Math.max(PROMPT_MIN, mirror.scrollHeight), Math.round(innerHeight * 0.4));
+    // The whole prompt window (pictures, text and the bar under it) stays within 40% of the window.
+    const dock = $("dock"), wrap = document.querySelector(".prompt-wrap");
+    const around = dock && wrap && dock.offsetHeight ? dock.offsetHeight - wrap.offsetHeight : 0;
+    height = Math.min(Math.max(PROMPT_MIN, mirror.scrollHeight), Math.max(PROMPT_MIN, Math.round(innerHeight * 0.4 - around)));
   }
   root.setProperty("--prompt-box", height + "px");
   ta.scrollTop = scrolled;
