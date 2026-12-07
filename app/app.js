@@ -188,30 +188,6 @@ function refsFacts(c) {
 // for each new video (with the settings from its ▾); a video's menu has Enhance… for one that's done.
 const ENH = { status: null, clip: null, pick: null };
 const enhanceText = (o) => [o.size ? o.size + "p" : "", o.frames > 1 ? (o.frames * 24) + " fps" : "", o.sharpen !== "off" ? "sharpened (" + o.sharpen + ")" : ""].filter(Boolean).join(", ") || "as they are";
-// Speed: attention and torch compile, for every render (speed.py). Saved on the server at each change.
-const SPD = { status: null };
-function renderSpeed() {
-  const st = SPD.status || { attention: "auto", compile: false, backends: {}, compileWhy: null, attentionWhy: null };
-  const choices = { auto: "ComfyUI's choice", ...st.backends };
-  $("spAttention").innerHTML = Object.entries(choices).map(([name, label]) =>
-    `<label><input type="radio" name="spAttention" value="${esc(name)}" ${name === st.attention ? "checked" : ""}>${esc(label)}</label>`).join("");
-  $("spAttentionWhy").hidden = !st.attentionWhy; $("spAttentionWhy").textContent = st.attentionWhy || "";
-  $("spCompile").checked = !!st.compile; $("spCompile").disabled = !!st.compileWhy;
-  $("spCompileWhy").hidden = !st.compileWhy; $("spCompileWhy").textContent = st.compileWhy || "";
-}
-async function openSpeed() {
-  $("speedModal").hidden = false;
-  renderSpeed();
-  try { SPD.status = await api("GET", "speed"); renderSpeed(); } catch (e) { say(e.message); }
-}
-$("speedModal").addEventListener("change", async (e) => {
-  if (!SPD.status) return;
-  const next = { attention: SPD.status.attention, compile: SPD.status.compile };
-  if (e.target.name === "spAttention") next.attention = e.target.value;
-  if (e.target.id === "spCompile") next.compile = e.target.checked;
-  try { SPD.status = await api("PUT", "speed", next); } catch (err) { say(err.message); }
-  renderSpeed();
-});
 function enhanceFact(c) {
   const e = c.enhance, model = (e.upscaler || "").toLowerCase().includes("7b") ? "7B" : "3B";
   return [e.size ? `${e.size}p (SeedVR2 ${model})` : "", e.frames > 1 ? e.frames + "× · " + (c.fps || e.frames * 24) + " fps" : "Same frame rate",
@@ -1630,6 +1606,8 @@ function insertMention(ref) {
   renderRefs();
   saveUi();
   const ta = $("prompt");
+// A click on the prompt always gives it the keyboard, even when the page around Vision held on to it.
+ta.addEventListener("pointerdown", () => { if (document.activeElement !== ta) setTimeout(() => ta.focus(), 0); });
   ta.focus();
   ta.setSelectionRange(state.caret, state.caret);
 }
@@ -1748,8 +1726,10 @@ function renderLibPreview() {
     const ref = refForClip(c.id), inBar = ref && state.attached.includes(ref.id);
     $("libPreview").innerHTML = `
       <div class="lib-big" draggable="true" data-drag-gen="${c.id}" data-act="zoomPic" title="Click to see it bigger. Drag into the prompt"><img src="${clipUrl(c)}" alt="${esc(c.prompt)}" draggable="false"></div>
+      <p class="lib-dims" id="libDims"></p>
       <p class="lib-caption">${esc(c.prompt)}</p>
       ${libButton(ref?.id, inBar)}`;
+    showLibDims();
     return;
   }
   const r = state.refs.find((x) => x.id === state.library.selected);
@@ -1757,10 +1737,28 @@ function renderLibPreview() {
   const inBar = state.attached.includes(r.id);
   $("libPreview").innerHTML = `
     ${isVideoRef(r) ? `<div class="lib-big" draggable="true" data-drag-ref="${r.id}" title="Drag into the prompt"><video src="${r.video}" poster="${r.img}" controls playsinline preload="metadata"></video></div>
-    <p class="lib-caption">${r.seconds ? Number(r.seconds).toFixed(1) + " s" : ""}. H3 uses up to 15 s of it, cut to the render's length.</p>
+    <p class="lib-dims" id="libDims"></p>
+    <p class="lib-caption">H3 uses up to 15 s of it, cut to the render's length.</p>
     ${r.audio ? `<label class="lib-sound"><input type="checkbox" data-change="refSound" data-id="${r.id}" ${r.sound ? "checked" : ""}> Use its sound <span class="hint">${r.sound ? "H3 hears it: a voice, music or effects can carry over" : "H3 doesn't hear it, and makes the sound from the prompt"}</span></label>` : `<p class="hint">It has no sound.</p>`}`
-    : `<div class="lib-big" draggable="true" data-drag-ref="${r.id}" data-act="zoomPic" title="Click to see it bigger. Drag into the prompt"><img src="${r.img}" alt="@${esc(r.name)}" draggable="false"></div>`}
+    : `<div class="lib-big" draggable="true" data-drag-ref="${r.id}" data-act="zoomPic" title="Click to see it bigger. Drag into the prompt"><img src="${r.img}" alt="@${esc(r.name)}" draggable="false"></div>
+    <p class="lib-dims" id="libDims"></p>`}
     ${libButton(r.id, inBar)}`;
+  showLibDims();
+}
+// The size of what the big preview shows (and a video's length), read from the file as it loads.
+function showLibDims() {
+  const box = $("libPreview"), out = $("libDims"), media = box.querySelector(".lib-big video, .lib-big img");
+  if (!out || !media) return;
+  const write = () => {
+    const w = media.videoWidth || media.naturalWidth, h = media.videoHeight || media.naturalHeight;
+    if (!w || !h) return;
+    const len = media.tagName === "VIDEO" && Number.isFinite(media.duration) ? ` · ${media.duration.toFixed(1)} s` : "";
+    out.textContent = `${w} × ${h} px${len}`;
+  };
+  if (media.tagName === "VIDEO") media.addEventListener("loadedmetadata", write, { once: true });
+  else if (media.complete) write();
+  else media.addEventListener("load", write, { once: true });
+  write();
 }
 // The button under the library's big preview: into the prompt bar, or (Klein) into a slot.
 function libButton(refId, inBar) {
@@ -3748,8 +3746,6 @@ const ACT = {
   // Not installed: open the Models page at this tab's models.
   whyMissing: () => { say(missingWhy()); openModels(state.tab); },
   openModels: () => { showAppMenu(false); openModels(); },
-  openSpeed: () => { showAppMenu(false); openSpeed(); },
-  speedClose: () => { $("speedModal").hidden = true; },
   makeRefmod: () => openRefmodMaker(),
   menuRefmod: () => { const c = motionSource(closeMenu()); if (c) openRefmodMaker(c.id); },
   refmodSync: () => { RM.drive = { ...RM.drive, state: "syncing" }; render(); loadRefmods(true); },

@@ -19,7 +19,24 @@ function remember(open) {
   }
 }
 
+// While Vision is open, the ComfyUI page under it is made inert: nothing there (a dialog ComfyUI opens as it
+// starts, with its own focus trap, or the graph canvas) can take the keyboard from Vision's prompt. Things ComfyUI
+// adds later (its dialogs go to the end of <body>) are made inert as they come.
+let watcher = null;
+function shieldComfy(on) {
+  watcher?.disconnect();
+  watcher = null;
+  const frame = document.getElementById(FRAME_ID);
+  const apply = (el) => { if (el !== frame && el.tagName !== "SCRIPT") el.inert = on; };
+  [...document.body.children].forEach(apply);
+  if (on) {
+    watcher = new MutationObserver((changes) => changes.forEach((c) => c.addedNodes.forEach((n) => n.nodeType === 1 && apply(n))));
+    watcher.observe(document.body, { childList: true });
+  }
+}
+
 function closeFlow() {
+  shieldComfy(false);
   document.getElementById(FRAME_ID)?.remove();
   remember(false);
 }
@@ -34,6 +51,9 @@ function openFlow() {
   frame.allow = "fullscreen; clipboard-write";
   frame.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:10000;background:#121316";
   document.body.appendChild(frame);
+  shieldComfy(true);
+  // Into Vision, so the first click and keys go there.
+  frame.addEventListener("load", () => frame.contentWindow?.focus());
   remember(true);
 }
 

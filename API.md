@@ -165,10 +165,6 @@ cut to the render's length.
 - `POST /mmflow/api/preview`: the same body as generate; replies with what H3 would get (prompt texts, pictures,
   reference videos, model files) without rendering.
 - `GET /mmflow/api/loras`: the LoRA list again (after adding one).
-- `GET /mmflow/api/speed`: the Speed settings, for every render on this ComfyUI: `attention` ("auto" = ComfyUI's
-  own, or one of `backends`, the installed ones: sage, sage3, flash, xformers, comfy_kitchen_int8, pytorch) and
-  `compile` (torch compile; `compileWhy` says why it can't run, else null). `PUT` `{"attention": …, "compile": …}`
-  changes them; they're added when each job goes to ComfyUI's queue (nodes 900 and up).
 - `GET /mmflow/api/refine`: the Refine pass's choices (`sizes`, `range`, `steps`), its default `strength`, and
   `upscaler`: the trained H3 latent upscaler, or null (then it draws up with bicubic, `why` says so).
 - `GET /mmflow/api/enhance`: whether smoother motion can run (`model`, the frame interpolation file, or null with `why`),

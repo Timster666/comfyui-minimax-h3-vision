@@ -421,6 +421,8 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
 .lib-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-sub { font-size: 13px; color: var(--muted); }
 .lib-none { color: var(--muted); padding: 16px 8px; font-size: 14px; }
+.lib-dims { margin: -6px 0 0; font-size: 13px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.lib-dims:empty { display: none; }
 .lib-preview { flex: 1; min-width: 0; background: #17181b; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
 .lib-big { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .lib-big { cursor: zoom-in; }
@@ -860,10 +862,6 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
           Models
         </button>
-        <button class="app-menu-item" role="menuitem" data-act="openSpeed">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>
-          Speed
-        </button>
         <button class="app-menu-item" role="menuitem" data-act="openDrive" id="driveItem" hidden>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.7 3.5h8.6l5.2 9-4.3 7.5H6.8L2.5 12.5z"/><path d="M7.7 3.5 12 11M16.3 3.5 8.6 17M2.5 12.5h13.7"/></svg>
           Google Drive
@@ -999,26 +997,6 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
     </div>
     <div class="lm-foot"><span class="lm-hint" id="enFootHint"></span>
       <button class="btn" data-act="enhanceClose" id="enCancel">Cancel</button><button class="btn primary" id="enGo" data-act="enhanceGo">Done</button></div>
-  </div>
-</div>
-<div class="lm-scrim" id="speedModal" hidden>
-  <div class="lm rm" role="dialog" aria-modal="true" aria-labelledby="spTitle">
-    <div class="lm-head">
-      <div><h2 id="spTitle">Speed</h2><div class="lm-count">Render settings for this ComfyUI, used by every render in Vision (all tabs, Refine and Enhance too). Launch flags in COMFY_ARGS still apply; these are the ones that work as nodes.</div></div>
-      <button class="lm-close" data-act="speedClose" aria-label="Close">×</button>
-    </div>
-    <div class="rm-body">
-      <div class="rm-field"><span class="label">Attention</span>
-        <div class="en-choices" id="spAttention"></div>
-        <span class="hint">The part of each step that costs the most time on video. Sage Attention is usually the fastest on NVIDIA cards and changes the picture very little; Sage 3 is for Blackwell (RTX 50, B200). Only what's installed here is listed. ComfyUI's choice: whatever ComfyUI was started with.</span>
-        <span class="hint bad-hint" id="spAttentionWhy" hidden></span></div>
-      <div class="rm-field"><span class="label">Torch compile</span>
-        <label class="rm-mode"><input type="checkbox" id="spCompile"> <span><b>Compile the models</b> · faster steps after a slow first render</span></label>
-        <span class="hint">The first render of each model at a new size spends a minute or more compiling; the next ones at that size are faster (often 10–30%). Best when you render many clips of the same size. If a render fails while compiling, switch it off.</span>
-        <span class="hint bad-hint" id="spCompileWhy" hidden></span></div>
-    </div>
-    <div class="lm-foot"><span class="lm-hint">Saved at once. Renders already running keep what they started with.</span>
-      <button class="btn primary" data-act="speedClose">Done</button></div>
   </div>
 </div>
 <div class="lm-scrim" id="peopleModal" hidden>
