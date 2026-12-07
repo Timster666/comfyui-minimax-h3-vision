@@ -421,6 +421,16 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
 .lib-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-sub { font-size: 13px; color: var(--muted); }
 .lib-none { color: var(--muted); padding: 16px 8px; font-size: 14px; }
+.mixes { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.mix-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.mix-chip { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: 999px; overflow: hidden; }
+.mix-chip.on { border-color: var(--accent, #e0a24a); background: rgba(224,162,74,.12); }
+.mix-chip button { background: none; border: 0; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; padding: 5px 4px 5px 11px; }
+.mix-chip .mix-x { padding: 5px 10px 5px 6px; color: var(--text-soft); }
+.mix-chip .mix-x:hover { color: var(--text); }
+.mix-chip button:disabled { opacity: .45; cursor: default; }
+.mix-save { background: none; border: 1px dashed var(--line-strong); border-radius: 999px; color: var(--text-soft); font: inherit; font-size: 13px; padding: 5px 11px; cursor: pointer; }
+.mix-save:disabled { opacity: .4; cursor: default; }
 .lib-dims { margin: -6px 0 0; font-size: 13px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
 .lib-dims:empty { display: none; }
 .lib-preview { flex: 1; min-width: 0; background: #17181b; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
