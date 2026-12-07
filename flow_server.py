@@ -74,6 +74,8 @@ DEFAULT_UI = {
     "motionExtra": "",        # instructions added to the end of the prompt Vision writes for them
     "motionDmd": True,        # a model that isn't a turbo gets the DMD 8-step turbo LoRA (the author's way); off: its own steps
     "enhance": {"on": False, "frames": 2, "sharpen": "light", "size": 0},   # Enhance on each new video (the prompt bar's switch)
+    # The Video tab's sampler + scheduler mixes, one click each in its settings (the user's own, saved here).
+    "mixes": [["er_sde", "sgm_uniform"], ["euler", "simple"], ["lcm", "beta57"], ["euler_ancestral", "simple"]],
     "settings": {"model": "HyperFlow H3 Flash", "steps": 6, "res": 0.6, "aspect": "16:9", "len": 5,
                  "seedMode": "random", "seed": 48213, "loras": []},
     "imageSettings": {"model": "MOSS-Image SFT (INT8)", "steps": 50, "cfg": 3.0, "res": 1.0, "aspect": "1:1",
@@ -325,7 +327,7 @@ async def get_state(request):
     return web.json_response({
         **data,
         "options": {"editSizes": EDIT_SIZES, "samplers": sampling_choices()[0], "schedulers": sampling_choices()[1],
-                    "beta57": h3_graph.BETA57, "models": models, "aspects": ASPECTS, "megapixels": MEGAPIXELS, "videoMP": VIDEO_MP, "length": LENGTH,
+                    "beta57": h3_graph.BETA57, "vaes": h3_graph.vae_files(), "models": models, "aspects": ASPECTS, "megapixels": MEGAPIXELS, "videoMP": VIDEO_MP, "length": LENGTH,
                     "loras": loras, "missing": why, "root": ROOT,
                     "image": {"models": imodels, "aspects": IMAGE_ASPECTS, "megapixels": IMAGE_MEGAPIXELS,
                               "recommendedMP": IMAGE_RECOMMENDED_MP, "cfg": CFG,
@@ -988,6 +990,12 @@ async def generate(request):
             clip["sampler"] = sampler
         if scheduler:
             clip["scheduler"] = scheduler
+        vaes = h3_graph.vae_files()
+        for key, kind in (("vae", "video"), ("audio_vae", "audio")):
+            if s.get(key):
+                if s[key] not in vaes[kind]:
+                    raise web.HTTPBadRequest(text="The %s VAE %s isn't in models/vae any more." % (kind, s[key]))
+                clip[key] = s[key]
         images = list(data["images"])
         if pictures is not None:
             clip["pictures"] = pictures

@@ -189,6 +189,19 @@ def is_hyperflow(name):
     return base.endswith(".safetensors") and "hyperflow" in base
 
 
+def vae_files():
+    """The MiniMax H3 VAEs in models/vae, as {"video": [...], "audio": [...]}: the standard ones and others like
+    lovartai's MT (fine-tuned) VAEs, to pick per render."""
+    try:
+        import folder_paths
+        files = folder_paths.get_filename_list("vae")
+    except Exception:
+        return {"video": [], "audio": []}
+    base = lambda f: f.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    h3 = [f for f in files if "h3" in base(f) and ("minimax" in base(f) or "mt" in base(f))]
+    return {"video": sorted(f for f in h3 if "video" in base(f)), "audio": sorted(f for f in h3 if "audio" in base(f))}
+
+
 def encoders(files):
     """The text encoder and VAEs to use, and what is missing, in words."""
     found = {key: pick_file(names, files) for key, names in MODEL_CHOICES.items()}
@@ -311,6 +324,12 @@ def build_graph(clip, images, files=None, name=None):
     """
     files = available() if files is None else files
     found, missing = encoders(files)
+    # A VAE picked for the render (Video tab settings), when it's still there.
+    picked = vae_files()
+    if clip.get("vae") in picked["video"]:
+        found["vae"] = clip["vae"]
+    if clip.get("audio_vae") in picked["audio"]:
+        found["audio_vae"] = clip["audio_vae"]
     profile = PROFILES.get(clip.get("profile"))
     if profile is None:
         raise Missing("%s isn't a MiniMax H3 model this version knows." % clip.get("model", clip.get("profile")))

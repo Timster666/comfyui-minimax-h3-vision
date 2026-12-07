@@ -49,7 +49,9 @@ The whole project and the choices this pod offers. The fields a video UI needs:
     "videoMP": { "min": 0.1, "max": 2.0 },          // the size range, in megapixels (1 MP = 1024×1024)
     "length": { "min": 2, "max": 20, "fps": 24 },   // seconds
     "loras": ["MiniMax H3/some_lora.safetensors"],  // every LoRA file in models/loras, Klein's too: names as settings take them
-    "samplers": [...], "schedulers": [...]
+    "samplers": [...], "schedulers": [...],
+    "vaes": { "video": ["minimax_h3_video_vae_fp16.safetensors", "minimax_h3_mt_video_vae_int8_convrot.safetensors"],
+              "audio": ["minimax_h3_audio_vae_fp32.safetensors"] }   // the MiniMax H3 VAEs in models/vae
   }
 }
 ```
@@ -79,6 +81,7 @@ state: leave it alone; `PUT /mmflow/api/ui` is Vision's) and `edit` (its editor)
     "seedMode": "random",        // or "fixed" with "seed": 1234
     "loras": [{ "name": "MiniMax H3/x.safetensors", "strength": 1.0, "on": true }],
     "sound": true,               // false: saved without sound
+    "vae": "", "audio_vae": "",  // optional: a MiniMax H3 VAE file from options.vaes.video / .audio ("" = the standard)
     "refine": { "size": 1080, "strength": 0.3 },  // optional Refine pass: a second, light H3 pass at 1080 or 1440
                                  // (the shorter side; 0 = off); strength 0.15-0.7, default from GET refine.
                                  // Skipped when the render is already that big, and with motion

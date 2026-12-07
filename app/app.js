@@ -64,6 +64,7 @@ const state = {
   motionPeople: [],          // Motion's picked people: [{x, y, picture}], painted in PEOPLE_COLORS' order
   motionExtra: "",           // instructions added to the end of the prompt Vision writes for them
   motionDmd: true,           // a model that isn't a turbo gets the DMD 8-step turbo LoRA; off: its own Steps
+  mixes: [],                 // the Video tab's saved sampler + scheduler pairs ([sampler, scheduler])
   enhance: { on: false, frames: 2, sharpen: "light", size: 0, upscaler: "" },   // Enhance on each new video (the prompt bar's button)
   motionMarks: false,        // whether SAM 3.1 is here to mark them
   motionTurbo: {},           // per model id that Motion can use: whether it runs its own way (a turbo build)
@@ -472,7 +473,7 @@ function saveUi() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     state.drafts[draftKey()] = state.prompt;
-    api("PUT", "ui", { settings: state.videoSettings, imageSettings: state.imageSettings, attached: state.attached, motion: state.motion, motionMethod: state.motionMethod, motionPeople: state.motionPeople, motionExtra: state.motionExtra, motionDmd: state.motionDmd, enhance: state.enhance, perRow: state.perRow,
+    api("PUT", "ui", { settings: state.videoSettings, imageSettings: state.imageSettings, attached: state.attached, motion: state.motion, motionMethod: state.motionMethod, motionPeople: state.motionPeople, motionExtra: state.motionExtra, motionDmd: state.motionDmd, enhance: state.enhance, mixes: state.mixes, perRow: state.perRow,
       prompt: state.drafts.video, imagePrompt: state.drafts.image, imageNegative: state.negative, negativeOpen: state.negativeOpen,
       kleinSettings: state.kleinSettings, kleinPrompt: state.drafts.klein, kleinSlots: state.kleinSlots,
       kleinMode: state.kleinMode, kleinSwapSlots: state.kleinSwapSlots, kleinSwapPrompt: state.drafts.kleinSwap, kleinSwapMask: state.kleinSwapMask,
@@ -2359,6 +2360,44 @@ function samplingFields(s, model) {
           </select></div>
       </div>
       ${hyperflow ? `<span class="hint">HyperFlow samples on its own 4, 6 or 8-step schedule.</span>` : ""}
+      ${state.tab === "video" && !hyperflow ? mixesRow(s) : ""}
+    </div>
+    ${state.tab === "video" ? vaeField(s) : ""}`;
+}
+// The Video tab's mixes: a saved sampler + scheduler pair in one click, and the current pair saved as a new one.
+function mixesRow(s) {
+  const known = (n, list) => list.includes(n);
+  const schedulers = (OPT.schedulers || []).concat(OPT.beta57 ? [OPT.beta57] : []);
+  const on = (m) => (s.sampler || "") === m[0] && (s.scheduler || "") === m[1];
+  const chips = state.mixes.map((m, i) => {
+    const ok = known(m[0], OPT.samplers || []) && known(m[1], schedulers);
+    return `<span class="mix-chip ${on(m) ? "on" : ""}" ${ok ? "" : 'title="This ComfyUI lacks it"'}>
+      <button class="mix-use" data-act="useMix" data-id="${i}" ${ok ? "" : "disabled"}>${esc(m[0])} · ${esc(m[1])}</button>
+      <button class="mix-x" data-act="dropMix" data-id="${i}" aria-label="Remove this mix">×</button></span>`;
+  }).join("");
+  const canSave = s.sampler && s.scheduler && !state.mixes.some(on);
+  return `<div class="mixes"><span class="label">Mixes</span><div class="mix-list">${chips}
+      <button class="mix-save" data-act="saveMix" ${canSave ? "" : "disabled"} title="${canSave ? "Keep this sampler and scheduler as a mix" : "Pick a sampler and a scheduler first"}">+ Save this mix</button></div></div>`;
+}
+// The VAEs: Standard (the model's own pick) or another MiniMax H3 VAE in models/vae, like the MT ones.
+function vaeField(s) {
+  const v = OPT.vaes || { video: [], audio: [] };
+  if (!v.video.length && !v.audio.length) return "";
+  const opt = (value, current, label) => `<option value="${esc(value)}" ${value === current ? "selected" : ""}>${esc(label || value)}</option>`;
+  // Short names: MT or Original, and the precision (the full file name in the tooltip).
+  const name = (f) => {
+    const b = f.split(/[\\/]/).pop().toLowerCase();
+    const prec = (b.match(/int8|fp8|fp16|bf16|fp32|nvfp4/) || [""])[0].toUpperCase();
+    return /(^|_)mt(_|\.)/.test(b) ? `MT ${prec}`.trim() : /^minimax_h3_(video|audio)_vae/.test(b) ? `Original ${prec}`.trim() : f.split(/[\\/]/).pop().replace(/\.safetensors$/, "");
+  };
+  return `<div class="field sampling">
+      <div class="sampling-row">
+        <div><label class="label" for="vaeVideo">Video VAE</label>
+          <select class="select" id="vaeVideo" data-change="vaeVideo">${opt("", s.vae || "", "Standard")}${v.video.map((f) => opt(f, s.vae || "", name(f))).join("")}</select></div>
+        <div><label class="label" for="vaeAudio">Audio VAE</label>
+          <select class="select" id="vaeAudio" data-change="vaeAudio">${opt("", s.audio_vae || "", "Standard")}${v.audio.map((f) => opt(f, s.audio_vae || "", name(f))).join("")}</select></div>
+      </div>
+      <span class="hint">The VAE turns H3's result into frames and sound (and reads your reference pictures). The MT ones are fine-tuned for finer detail; get them on the Models page.</span>
     </div>`;
 }
 
@@ -2557,7 +2596,9 @@ function samplingFacts(c) {
   // An edit's defaults are the edit LoRA's (euler/normal), whatever the checkpoint.
   const m = c.edit && OPT.image.edit ? OPT.image.edit : models.find((x) => x.name === c.model) || {};
   const one = (own, dflt) => own ? esc(own) : dflt ? `${esc(dflt === "hyperflow" ? "HyperFlow's own" : dflt)} <span class="label">· model default</span>` : '<span class="label">Model default</span>';
-  return `<dt>Sampler</dt><dd>${one(c.sampler, m.sampler)}</dd><dt>Scheduler</dt><dd>${one(c.scheduler, m.scheduler)}</dd>`;
+  const file = (f) => esc(String(f).split(/[\\/]/).pop().replace(/\.safetensors$/, ""));
+  return `<dt>Sampler</dt><dd>${one(c.sampler, m.sampler)}</dd><dt>Scheduler</dt><dd>${one(c.scheduler, m.scheduler)}</dd>` +
+    (c.vae ? `<dt>Video VAE</dt><dd>${file(c.vae)}</dd>` : "") + (c.audio_vae ? `<dt>Audio VAE</dt><dd>${file(c.audio_vae)}</dd>` : "");
 }
 // Images saved before the negative prompt box existed used the model's own.
 const negativeDefault = (modelName) => (OPT.image.models.find((m) => m.name === modelName) || OPT.image.models[0] || {}).negative || "";
@@ -3746,6 +3787,9 @@ const ACT = {
   // Not installed: open the Models page at this tab's models.
   whyMissing: () => { say(missingWhy()); openModels(state.tab); },
   openModels: () => { showAppMenu(false); openModels(); },
+  useMix: (id) => { const m = state.mixes[Number(id)]; if (!m) return; state.settings.sampler = m[0]; state.settings.scheduler = m[1]; render(); $("pill").textContent = summary(); },
+  dropMix: (id) => { state.mixes.splice(Number(id), 1); render(); saveUi(); },
+  saveMix: () => { const s = state.settings; if (s.sampler && s.scheduler) state.mixes.push([s.sampler, s.scheduler]); render(); saveUi(); },
   makeRefmod: () => openRefmodMaker(),
   menuRefmod: () => { const c = motionSource(closeMenu()); if (c) openRefmodMaker(c.id); },
   refmodSync: () => { RM.drive = { ...RM.drive, state: "syncing" }; render(); loadRefmods(true); },
@@ -4107,7 +4151,8 @@ const ACT = {
     Object.assign(state.settings, { model, steps: c.steps, res: c.res, aspect: c.aspect, seedMode: "random",
       loras: c.loras.map((l) => ({ id: l.name, name: l.name, strength: l.strength, on: true })) },
       kindOf(c) === "image" ? { cfg: c.cfg } : { len: c.len, refmods: (c.refmods || []).filter((m) => RM.files.includes(m.file)), sound: !c.silent,
-        refine: c.refine ? { size: c.refine.size, strength: c.refine.strength } : { size: 0 } },
+        refine: c.refine ? { size: c.refine.size, strength: c.refine.strength } : { size: 0 },
+        vae: (OPT.vaes?.video || []).includes(c.vae) ? c.vae : "", audio_vae: (OPT.vaes?.audio || []).includes(c.audio_vae) ? c.audio_vae : "" },
       { sampler: c.sampler || "", scheduler: c.scheduler || "" });
     if (kindOf(c) === "video") state.motion = c.motion && motionSource(c.motion.from) ? c.motion.from : null;
     if (c.motion?.method) state.motionMethod = c.motion.method;
@@ -4242,6 +4287,8 @@ const CHANGE = {
   refineSize: (el) => { state.settings.refine = { ...refineOf(state.settings), size: Number(el.value) }; render(); $("pill").textContent = summary(); saveUi(); },
   refineStrength: (el) => { state.settings.refine = { ...refineOf(state.settings), strength: Number(el.value) }; render(); saveUi(); },
   sampler: (el) => { state.settings.sampler = el.value; render(); },
+  vaeVideo: (el) => { state.settings.vae = el.value; render(); },
+  vaeAudio: (el) => { state.settings.audio_vae = el.value; render(); },
   scheduler: (el) => { state.settings.scheduler = el.value; render(); },
   seed: (el) => { const v = el.value.replace(/\D/g, "").slice(0, 10); state.settings.seed = v ? Number(v) : 0; render(); },
 };
@@ -4958,6 +5005,7 @@ async function load(first = true) {
       state.motionExtra = typeof ui.motionExtra === "string" ? ui.motionExtra : "";
       state.motionDmd = ui.motionDmd !== false;
       if (ui.enhance && typeof ui.enhance === "object") state.enhance = { ...state.enhance, ...ui.enhance };
+      if (Array.isArray(ui.mixes)) state.mixes = ui.mixes.filter((m) => Array.isArray(m) && m.length === 2);
       state.perRow = ui.perRow || 3;
       state.prompt = state.drafts[state.tab];
       state.caret = state.prompt.length;
