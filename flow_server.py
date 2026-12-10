@@ -1729,7 +1729,8 @@ async def faces(request):
     found, _ = video_models()
     usable = face_refine.models(found)
     if request.method == "GET":
-        return web.json_response({"why": face_refine.why_not(), "models": usable, "strengths": list(face_refine.STRENGTHS)})
+        return web.json_response({"why": face_refine.why_not(), "models": usable, "strengths": list(face_refine.STRENGTHS),
+                                  "sam": bool(face_refine.sam())})
     why = face_refine.why_not()
     if why:
         raise web.HTTPBadRequest(text=why)

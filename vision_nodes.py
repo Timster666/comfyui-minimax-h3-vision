@@ -463,12 +463,96 @@ class RefineLatent(io.ComfyNode):
         return io.NodeOutput(out)
 
 
+H3FaceTransform = io.Custom("H3FACEXFORM")
+
+
+class FaceSizeFade(io.ComfyNode):
+    """How much of Refine faces' fix each frame gets, from the face's size: full on small (far) faces, none on big
+    (close) ones, smooth in between, so close-ups stay as H3 made them. Between H3 Face Track + Crop and H3 Face
+    Stitch Back; it scales the transform's per-frame paste weights. After PixelAI Labs' H3 Face Size Fade (MIT)."""
+
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MMVisionFaceSizeFade",
+            display_name="Vision Face Size Fade",
+            category=CATEGORY,
+            inputs=[H3FaceTransform.Input("transform"),
+                    io.Int.Input("full_fix_below_px", default=110, min=8, max=2048),
+                    io.Int.Input("no_fix_above_px", default=180, min=8, max=4096),
+                    io.Float.Input("crop_factor", default=2.5, min=1.2, max=8.0, step=0.1,
+                                   tooltip="The same as on H3 Face Track + Crop (crop side = this x face height)."),
+                    io.Int.Input("reference_height", default=1080, min=0, max=8192,
+                                 tooltip="The sizes are for a video this tall and scale with the real one; 0 = as they are.")],
+            outputs=[H3FaceTransform.Output(display_name="transform")],
+        )
+
+    @classmethod
+    def execute(cls, transform, full_fix_below_px, no_fix_above_px, crop_factor, reference_height) -> io.NodeOutput:
+        out = dict(transform)
+        boxes = out["boxes"]
+        height = float((out.get("src_size") or (0, reference_height or 1080))[1]) or 1.0
+        scale = height / reference_height if reference_height else 1.0
+        low = full_fix_below_px * scale
+        high = max(low + 1.0, no_fix_above_px * scale)
+        weights = list(out.get("weights") or [1.0] * len(boxes))
+        faded = []
+        for i, box in enumerate(boxes):
+            x = min(1.0, max(0.0, (float(box[3]) / crop_factor - low) / (high - low)))
+            faded.append((weights[i] if i < len(weights) else 1.0) * (1.0 - x * x * (3.0 - 2.0 * x)))
+        out["weights"] = faded
+        return io.NodeOutput(out)
+
+
+class FaceNoiseMask(io.ComfyNode):
+    """Refine faces' redraw mask on a MiniMax H3 AV latent: only the face inside each crop (masks: SAM's, one per
+    frame, grown and softened, then taken to the latent's grid with max pooling so no face pixel is missed), the
+    whole crop without masks; the sound is held as it is (zeros on the audio part)."""
+
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MMVisionFaceNoiseMask",
+            display_name="Vision Face Noise Mask",
+            category=CATEGORY,
+            inputs=[io.Latent.Input("av_latent"),
+                    io.Mask.Input("masks", optional=True),
+                    io.Int.Input("grow", default=12, min=0, max=128, tooltip="Pixels the face mask grows by."),
+                    io.Int.Input("blur", default=4, min=0, max=64, tooltip="Pixels its edge softens over.")],
+            outputs=[io.Latent.Output()],
+        )
+
+    @classmethod
+    def execute(cls, av_latent, grow, blur, masks=None) -> io.NodeOutput:
+        import comfy.nested_tensor
+        import torch.nn.functional as F
+        latents = av_latent["samples"]
+        if not getattr(latents, "is_nested", False):
+            raise ValueError("Refine faces needs MiniMax H3's latent with its sound (a video and audio pair).")
+        video, audio = latents.unbind()
+        if masks is None:
+            face = torch.ones((1, 1) + tuple(video.shape[2:]), dtype=torch.float32)
+        else:
+            m = (masks.float() > 0.3).float()[None]                      # 1, frames, H, W
+            if grow:
+                m = F.max_pool2d(m, 2 * grow + 1, stride=1, padding=grow)
+            if blur:
+                m = F.avg_pool2d(m, 2 * blur + 1, stride=1, padding=blur, count_include_pad=False)
+            face = F.adaptive_max_pool3d(m[None], tuple(video.shape[2:])).clamp(0, 1)   # 1, 1, T, h, w
+        face = face.to(video.device).expand(video.shape[0], video.shape[1], *video.shape[2:])
+        out = {k: v for k, v in av_latent.items() if k != "noise_mask"}
+        out["noise_mask"] = comfy.nested_tensor.NestedTensor((face.contiguous(), torch.zeros_like(audio, dtype=torch.float32)))
+        return io.NodeOutput(out)
+
+
 NODE_CLASS_MAPPINGS = {"MMVisionLoadStill": LoadStill, "MMVisionLoadVideo": LoadVideo, "MMVisionLoadGuide": LoadGuide, "MMVisionMarkPeople": MarkPeople, "MMVisionLora": Lora, "MMVisionHyperFlowLoader": HyperFlowLoader,
                        "MMVisionHyperFlowSigmas": HyperFlowSigmas, "MMVisionLivePreview": LivePreview,
                        "MMVisionLoadMask": LoadMask, "MMVisionCropToMask": CropToMask, "MMVisionPasteCrop": PasteCrop,
-                       "MMVisionRefineLatent": RefineLatent}
+                       "MMVisionRefineLatent": RefineLatent, "MMVisionFaceSizeFade": FaceSizeFade,
+                       "MMVisionFaceNoiseMask": FaceNoiseMask}
 NODE_DISPLAY_NAME_MAPPINGS = {"MMVisionLoadStill": "Vision Load Still", "MMVisionLoadVideo": "Vision Load Video", "MMVisionLoadGuide": "Vision Load Guide Video", "MMVisionMarkPeople": "Vision Mark People", "MMVisionLora": "Vision H3 LoRA",
                               "MMVisionHyperFlowLoader": "Vision HyperFlow Loader",
                               "MMVisionHyperFlowSigmas": "Vision HyperFlow Sigmas", "MMVisionLivePreview": "Vision Live Preview",
                               "MMVisionLoadMask": "Vision Load Mask", "MMVisionCropToMask": "Vision Crop To Mask",
-                              "MMVisionPasteCrop": "Vision Paste Crop", "MMVisionRefineLatent": "Vision Refine Latent"}
+                              "MMVisionPasteCrop": "Vision Paste Crop", "MMVisionRefineLatent": "Vision Refine Latent",
+                              "MMVisionFaceSizeFade": "Vision Face Size Fade", "MMVisionFaceNoiseMask": "Vision Face Noise Mask"}
