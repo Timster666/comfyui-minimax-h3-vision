@@ -116,7 +116,8 @@ A clip record (the fields you'll use):
                                                  // the references, in order; original: the uploaded file's name
   "silent": true,                                // only when saved without sound
   "took": 192.4,                                 // seconds it rendered (without queue wait), once done
-  "enhance": { "frames": 2, "sharpen": "light", "size": 1080, "upscaler": "seedvr2_3b_int8_convrot.safetensors" },
+  "enhance": { "frames": 2, "sharpen": "light", "size": 1080, "upscaler": "seedvr2_3b_int8_convrot.safetensors",
+               "detail": "medium" },   // detail: soft / medium / full (how much SeedVR2 vs a plain enlargement)
   "fps": 48,  // when enhanced; "from": the video it was made from. width/height stay the render's size
   "refine": { "size": 1080, "strength": 0.3, "steps": 3, "width": 1888, "height": 1088, "upscaler": "…" | null }
               // when it had a Refine pass: the size it came out. While it runs, the second pass reports progress
@@ -173,7 +174,7 @@ cut to the render's length.
 - `GET /mmflow/api/enhance`: whether smoother motion can run (`model`, the frame interpolation file, or null with `why`),
   whether upscaling can (`upscalers`, the SeedVR2 files, 3B first; `upscaleWhy`, null when it can) and the choices
   (`frames`, `sharpen`, `sizes`). `POST /mmflow/api/clips/{id}/enhance`
-  `{"frames": 1|2|3, "sharpen": "off|light|medium|strong", "size": 0|1080|1440, "upscaler": "<file>"}`: a finished video
+  `{"frames": 1|2|3, "sharpen": "off|light|medium|strong", "size": 0|1080|1440, "upscaler": "<file>", "detail": "soft|medium|full"}`: a finished video
   enhanced into a new clip. Upscaling runs first; it's skipped when the video is already that big (a 400 when there's
   nothing else to do).
 - `GET /mmflow/api/queue`: `{"order": [clip ids], "running": [clip ids], "stopped"}`: the waiting clips, the next

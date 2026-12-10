@@ -73,7 +73,7 @@ DEFAULT_UI = {
     "motionPeople": [],       # its picked people: [{x, y, picture}] on the video's first frame
     "motionExtra": "",        # instructions added to the end of the prompt Vision writes for them
     "motionDmd": True,        # a model that isn't a turbo gets the DMD 8-step turbo LoRA (the author's way); off: its own steps
-    "enhance": {"on": False, "frames": 2, "sharpen": "light", "size": 0},   # Enhance on each new video (the prompt bar's switch)
+    "enhance": {"on": False, "frames": 2, "sharpen": "light", "size": 0, "detail": "medium"},   # Enhance on each new video (the prompt bar's switch)
     # The Video tab's sampler + scheduler mixes, one click each in its settings (the user's own, saved here).
     "mixes": [["er_sde", "sgm_uniform"], ["euler", "simple"], ["lcm", "beta57"], ["euler_ancestral", "simple"]],
     "settings": {"model": "HyperFlow H3 Flash", "steps": 6, "res": 0.6, "aspect": "16:9", "len": 5,

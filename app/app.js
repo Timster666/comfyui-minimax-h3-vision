@@ -65,7 +65,7 @@ const state = {
   motionExtra: "",           // instructions added to the end of the prompt Vision writes for them
   motionDmd: true,           // a model that isn't a turbo gets the DMD 8-step turbo LoRA; off: its own Steps
   mixes: [],                 // the Video tab's saved sampler + scheduler pairs ([sampler, scheduler])
-  enhance: { on: false, frames: 2, sharpen: "light", size: 0, upscaler: "" },   // Enhance on each new video (the prompt bar's button)
+  enhance: { on: false, frames: 2, sharpen: "light", size: 0, upscaler: "", detail: "medium" },   // Enhance on each new video (the prompt bar's button)
   motionMarks: false,        // whether SAM 3.1 is here to mark them
   motionTurbo: {},           // per model id that Motion can use: whether it runs its own way (a turbo build)
   pickingMotion: false,      // the next video clicked in the gallery becomes Motion from
@@ -191,7 +191,7 @@ const ENH = { status: null, clip: null, pick: null };
 const enhanceText = (o) => [o.size ? o.size + "p" : "", o.frames > 1 ? (o.frames * 24) + " fps" : "", o.sharpen !== "off" ? "sharpened (" + o.sharpen + ")" : ""].filter(Boolean).join(", ") || "as they are";
 function enhanceFact(c) {
   const e = c.enhance, model = (e.upscaler || "").toLowerCase().includes("7b") ? "7B" : "3B";
-  return [e.size ? `${e.size}p (SeedVR2 ${model})` : "", e.frames > 1 ? e.frames + "× · " + (c.fps || e.frames * 24) + " fps" : "Same frame rate",
+  return [e.size ? `${e.size}p (SeedVR2 ${model}${e.detail && e.detail !== "full" ? ", " + e.detail + " detail" : ""})` : "", e.frames > 1 ? e.frames + "× · " + (c.fps || e.frames * 24) + " fps" : "Same frame rate",
     e.sharpen !== "off" ? "sharpen " + e.sharpen : ""].filter(Boolean).join(", ");
 }
 async function loadEnhance() {
@@ -206,7 +206,7 @@ function renderEnhanceBtn() {
 }
 function openEnhance(clipId) {
   ENH.clip = clipId;
-  ENH.pick = { frames: state.enhance.frames, sharpen: state.enhance.sharpen, size: state.enhance.size || 0, upscaler: state.enhance.upscaler || "" };
+  ENH.pick = { frames: state.enhance.frames, sharpen: state.enhance.sharpen, size: state.enhance.size || 0, upscaler: state.enhance.upscaler || "", detail: state.enhance.detail || "medium" };
   const st = ENH.status || { frames: { 1: "Off", 2: "2× · 48 fps", 3: "3× · 72 fps" }, sharpen: ["off", "light", "medium", "strong"], sizes: { 0: "Off", 1080: "1080p", 1440: "1440p" }, upscalers: [], upscaleWhy: "" };
   const c = clipId ? clipById(clipId) : null;
   const short = c && c.width && c.height ? Math.min(c.width, c.height) : 0;
@@ -220,6 +220,8 @@ function openEnhance(clipId) {
   const upName = (f) => { const b = f.split(/[\\/]/).pop().toLowerCase(); return (b.includes("7b") ? "7B" : "3B") + (b.includes("old") ? " (original)" : "") + (b.includes("7b") ? " · more detail, slower" : " · faster"); };
   $("enUpscaler").innerHTML = ups.map((f) => `<option value="${esc(f)}" ${f === ENH.pick.upscaler ? "selected" : ""}>${esc(upName(f))}</option>`).join("");
   $("enUpscalerRow").hidden = ups.length < 2;
+  $("enDetail").innerHTML = (st.detail || ["soft", "medium", "full"]).map((d) => `<label><input type="radio" name="enDetail" value="${d}" ${d === ENH.pick.detail ? "checked" : ""}>${{ soft: "Soft", medium: "Medium", full: "Full" }[d] || d}</label>`).join("");
+  $("enDetailRow").hidden = !ENH.pick.size;
   $("enSizeWhy").hidden = !st.upscaleWhy; $("enSizeWhy").textContent = st.upscaleWhy || "";
   const fps = c?.fps || 24;
   $("enTitle").textContent = c ? "Enhance this video" : "Enhance";
@@ -238,12 +240,13 @@ function openEnhance(clipId) {
 $("enhanceModal").addEventListener("change", (e) => {
   // Each choice is remembered as it's made, from the prompt bar or from a video's Enhance…: the next Enhance
   // window (and each new video, when Enhance is on) starts from it.
-  const picked = { enFrames: ["frames", Number], enSharpen: ["sharpen", String], enSize: ["size", Number] }[e.target.name]
+  const picked = { enFrames: ["frames", Number], enSharpen: ["sharpen", String], enSize: ["size", Number], enDetail: ["detail", String] }[e.target.name]
     || (e.target.id === "enUpscaler" ? ["upscaler", String] : null);
   if (picked) {
     ENH.pick[picked[0]] = picked[1](e.target.value);
     state.enhance[picked[0]] = ENH.pick[picked[0]];
     saveUi();
+    if (picked[0] === "size") $("enDetailRow").hidden = !ENH.pick.size;
   }
   if (!ENH.clip) {
     // From the prompt bar, the choices are the settings: kept at once.

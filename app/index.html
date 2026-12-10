@@ -996,7 +996,10 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
         <div class="en-choices" id="enSize"></div>
         <label class="en-upscaler" id="enUpscalerRow" hidden>Model <select id="enUpscaler"></select></label>
         <span class="hint">Upscaling with SeedVR2 to 1080p or 1440p (the shorter side). It works on runs of frames together, so faces stay steady from frame to frame, but it adds fine detail of its own: skin and eyes can change a little. Takes minutes.</span>
-        <span class="hint bad-hint" id="enSizeWhy" hidden></span></div>
+        <span class="hint bad-hint" id="enSizeWhy" hidden></span>
+        <div id="enDetailRow" hidden><span class="label" style="margin-top:10px;display:block">Upscaler detail</span>
+          <div class="en-choices" id="enDetail"></div>
+          <span class="hint">SeedVR2 on its own draws hard, crisp outlines. Soft and Medium mix its result with a plain enlargement of the same frames (50% and 70% SeedVR2) for a natural look; Full is SeedVR2 alone.</span></div></div>
       <div class="rm-field"><span class="label">Smoother motion</span>
         <div class="en-choices" id="enFrames"></div>
         <span class="hint">Frame interpolation (RIFE): new frames between H3's, so motion looks smoother. The frames H3 made stay as they are; fast motion can blur a little in the new ones.</span>
