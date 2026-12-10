@@ -13,7 +13,9 @@ import folder_paths
 
 
 SIZES = {0: "Off", 1080: "1080p", 1440: "1440p"}
-UPSCALER_FILES = ["minimax_h3_latent_upscaler_3d_fp16.safetensors", "h3_upscaler_lms_v0.1.safetensors"]
+UPSCALER_FILES = ["minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors", "minimax_h3_latent_upscaler_3d_fp16.safetensors",
+                  "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors", "minimax_h3_latent_upscaler_3d_bf16.safetensors",
+                  "h3_upscaler_lms_v0.1.safetensors"]   # LBH-123-AI renamed 3d_fp16 to 3d_conv_v1_fp16 (same file)
 STEPS = 3
 STRENGTH = {"trained": 0.30, "bicubic": 0.45}
 STRENGTH_RANGE = (0.15, 0.7)
