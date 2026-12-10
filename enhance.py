@@ -20,11 +20,14 @@ UPSCALE_FILES = ["seedvr2_3b_int8_convrot.safetensors", "seedvr2_7b_int8_convrot
 UPSCALE_VAE = "seedvr2_ema_vae_fp16.safetensors"
 UPSCALE_NODES = ("SeedVR2Preprocess", "SeedVR2Conditioning", "SeedVR2TemporalChunk", "SeedVR2TemporalMerge",
                  "SeedVR2PostProcessing", "ResizeImageMaskNode")
-DEFAULT = {"frames": 2, "sharpen": "light", "size": 0}
+# How much of SeedVR2's own detail is kept: the rest is a plain (lanczos) enlargement of the same frames. SeedVR2 on
+# its own draws hard, crisp outlines; mixed with the plain one they come out natural.
+DETAIL = {"soft": 0.5, "medium": 0.7, "full": 1.0}
+DEFAULT = {"frames": 2, "sharpen": "light", "size": 0, "detail": "medium"}
 
 LOADER, INTERPOLATE, SHARPEN_NODE = "120", "121", "122"
 VIDEO, PARTS = "123", "124"
-UNET, UVAE, RESIZE, PREP, ENCODE, CHUNK, COND, SAMPLE, MERGE, DECODE, POST = (str(n) for n in range(130, 141))
+UNET, UVAE, RESIZE, PREP, ENCODE, CHUNK, COND, SAMPLE, MERGE, DECODE, POST, BLEND = (str(n) for n in range(130, 142))
 
 
 def interpolation_model():
@@ -76,7 +79,7 @@ def upscale_why():
 
 def status():
     return {"model": interpolation_model(), "frames": FRAMES, "sharpen": list(SHARPEN), "default": DEFAULT,
-            "sizes": SIZES, "upscalers": upscalers(), "upscaleWhy": upscale_why(),
+            "sizes": SIZES, "detail": list(DETAIL), "upscalers": upscalers(), "upscaleWhy": upscale_why(),
             "why": None if interpolation_model() else
             "Smoother motion needs a frame interpolation model (RIFE 4.26, 25 MB) in models/frame_interpolation: "
             "on the Models page, or on RunPod ENABLE_ENHANCE=true. Sharpening works without it."}
@@ -128,6 +131,7 @@ def clean(opts):
             raise ValueError(why)
         found = upscalers()
         out["upscaler"] = opts.get("upscaler") if opts.get("upscaler") in found else found[0]
+        out["detail"] = opts.get("detail") if opts.get("detail") in DETAIL else DEFAULT["detail"]
     if frames == 1 and sharpen == "off" and not size:
         raise ValueError("Enhance has nothing to do: pick a bigger size, smoother motion, sharpening or a mix.")
     return out
@@ -159,7 +163,12 @@ def upscale(graph, opts, images, short=0):
     graph[DECODE] = {"class_type": "VAEDecode", "inputs": {"samples": [MERGE, 0], "vae": [UVAE, 0]}}
     graph[POST] = {"class_type": "SeedVR2PostProcessing", "inputs": {
         "images": [DECODE, 0], "original_resized_images": [RESIZE, 0], "color_correction_method": "lab"}}
-    return [POST, 0]
+    keep = DETAIL.get(opts.get("detail"), DETAIL[DEFAULT["detail"]])
+    if keep >= 1.0:
+        return [POST, 0]
+    graph[BLEND] = {"class_type": "ImageBlend", "inputs": {
+        "image1": [RESIZE, 0], "image2": [POST, 0], "blend_factor": keep, "blend_mode": "normal"}}
+    return [BLEND, 0]
 
 
 def apply(graph, opts, images=None, fps=None, short=0):
