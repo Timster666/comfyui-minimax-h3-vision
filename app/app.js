@@ -2059,9 +2059,10 @@ function drawFacePics() {
   const pics = FACES.order.map((id) => state.refs.find((r) => r.id === id)).filter(Boolean);
   $("fcPics").innerHTML = pics.length ? pics.map((r) => `<button class="rm-pic fc-pic ${FACES.face === r.id ? "on" : ""}" data-act="facesPick" data-id="${r.id}" aria-pressed="${FACES.face === r.id}">
       <img src="${r.img}" alt=""><span>${esc(r.name)}</span></button>`).join("")
-    : `<p class="hint">No pictures in Add image. Without one, the largest face is refined.</p>`;
-  $("fcFaceHint").textContent = FACES.face ? "This face is refined, looking like the picture: a sharp close-up works best."
-    : "None picked: the largest face is refined, from the clip's own pictures and prompt.";
+    : `<p class="hint">No pictures in Add image. Add a sharp close-up of the face: it's what the face is redrawn from.</p>`;
+  $("fcFaceHint").textContent = (FACES.face ? "The face is redrawn from this picture alone (no prompt), and it picks which face to follow: a sharp, well-lit close-up works best."
+    : "Pick one for the best result. None picked: the largest face is redrawn from the clip's own prompt and pictures, which gives less.")
+    + (FACES.sam === false ? " SAM 3.1 isn't here, so the whole crop around the face is redrawn, not just the face: get it on the Models page (Refine faces)." : "");
 }
 async function refineFaces() {
   const body = { model: $("fcModel").value, strength: document.querySelector("input[name=fcStrength]:checked").value,
