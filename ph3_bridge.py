@@ -347,6 +347,115 @@ def h3image_graph(clip, refs, route, name=None):
     return graph
 
 
+# Character swap on H3-Image: Alissonerdx's "H3 Image Character Swap Multiple by Color" LoRA (v0.1), the way its
+# workflow does it. Up to three people in picture 1 are marked with SAM 3.1 in red, blue and green hatching; each
+# becomes the person in the reference picture of their colour (pictures 2, 3, 4). The prompt is the one his
+# ComfyUI-BFSNodes conditioning node writes for the colours used; 6 steps, euler_ancestral / ddim_uniform, CFG 1.
+SWAP_LORAS = {"main": "minimax_h3_image_character_swap_multiple_by_color_fro_v0.1",
+              "alternative": "minimax_h3_image_character_swap_multiple_by_color_fro_v0.1_alternative"}
+SWAP_COLORS = [("red", "#EB2828"), ("blue", "#236EEB"), ("green", "#3CCD3C")]   # the marks' colours, as BFS draws them
+SWAP_NODE = "BFSH3ImageCharacterSwapConditioning"
+SWAP_STYLE = "colored hatching + contour"
+SWAP_STEPS, SWAP_SAMPLER, SWAP_SCHEDULER = 6, "euler_ancestral", "ddim_uniform"
+
+
+def swap_loras():
+    """The character swap LoRAs that are installed: {"main": file, "alternative": file}."""
+    found = {}
+    for key, stem in SWAP_LORAS.items():
+        hit = next((f for f in _files("loras") if _stem(f) == stem), None)
+        if hit:
+            found[key] = hit
+    return found
+
+
+def swap_sam():
+    hit = next((f for f in _files("checkpoints") if _stem(f) == "sam3.1_multiplex_fp16"), None)
+    return hit
+
+
+def swap_why():
+    """None when Character swap can run here, else what's missing."""
+    lack = []
+    if not swap_loras():
+        lack.append("Alissonerdx's H3 Image Character Swap by Color LoRA (gear menu › Models)")
+    if not swap_sam():
+        lack.append("SAM 3.1 (sam3.1_multiplex_fp16.safetensors, gear menu › Models)")
+    try:
+        import nodes
+        if SWAP_NODE not in nodes.NODE_CLASS_MAPPINGS:
+            lack.append("Alissonerdx's ComfyUI-BFSNodes node pack (on RunPod: ENABLE_H3IMAGE_SWAP=true, then restart the pod)")
+    except ImportError:
+        pass
+    return ("Character swap needs " + " and ".join(lack) + ".") if lack else None
+
+
+def swap_prompt(count, extra=""):
+    """The prompt BFS's conditioning node writes for this many colours, with your own sentences after it."""
+    import nodes
+    import sys
+    module = sys.modules[nodes.NODE_CLASS_MAPPINGS[SWAP_NODE].__module__]
+    text = module.image_swap_prompt(count, SWAP_STYLE)
+    extra = " ".join(str(extra or "").split())
+    return text + (" " + extra if extra else "")
+
+
+def swap_guide_nodes(graph, source, people, megapixels):
+    """Picture 1 at the render's size with the people marked: returns the guide's link."""
+    graph["50"] = {"class_type": "MMVisionLoadStill", "inputs": {"file": source}}
+    graph["51"] = {"class_type": "ResizeImageMaskNode", "inputs": {
+        "input": ["50", 0], "resize_type": "scale total pixels", "resize_type.megapixels": float(megapixels), "scale_method": "lanczos"}}
+    graph["52"] = {"class_type": "ResizeImageMaskNode", "inputs": {
+        "input": ["51", 0], "resize_type": "scale to multiple", "resize_type.multiple": GRID, "scale_method": "area"}}
+    graph["53"] = {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": swap_sam()}}
+    graph["54"] = {"class_type": "MMVisionMarkPeople", "inputs": {
+        "images": ["52", 0], "sam_model": ["53", 0], "sam_clip": ["53", 1], "opacity": 1.0, "style": "hatching",
+        "people": __import__("json").dumps([{"x": float(p["x"]), "y": float(p["y"]), "color": SWAP_COLORS[i][1]}
+                                            for i, p in enumerate(people)])}}
+    return ["54", 0]
+
+
+def swap_graph(clip, source, refs, people, route, name=None):
+    """H3-Image character swap: source is picture 1's file, refs the people's pictures (red, blue, green order),
+    people their points on picture 1 [{x, y}]."""
+    encoder, vae = h3image_parts()
+    lora = swap_loras().get(clip.get("swapLora") or "main") or next(iter(swap_loras().values()))
+    graph = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": route["file"], "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": encoder, "type": "minimax", "device": "default"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": vae}},
+        "19": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": lora, "strength_model": 1.0}},
+    }
+    guide = swap_guide_nodes(graph, source, people, clip["res"])
+    cond = {"clip": ["2", 0], "vae": ["3", 0], "guide_image": guide, "mode": SWAP_STYLE, "width": 0, "height": 0,
+            "prompt_override": clip["sent"]}
+    for n, file in enumerate(refs, 1):
+        load, fit = str(40 + 2 * n), str(41 + 2 * n)
+        graph[load] = {"class_type": "MMVisionLoadStill", "inputs": {"file": file}}
+        graph[fit] = {"class_type": "ResizeImageMaskNode", "inputs": {
+            "input": [load, 0], "resize_type": "scale total pixels", "resize_type.megapixels": float(clip["res"]), "scale_method": "lanczos"}}
+        cond["references.reference_%d" % (n - 1)] = [fit, 0]
+    graph["10"] = {"class_type": SWAP_NODE, "inputs": cond}
+    graph.update({
+        "11": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["10", 0]}},
+        SAMPLER_NODE: {"class_type": "KSampler", "inputs": {
+            "model": ["19", 0], "seed": int(clip["seed"]), "steps": SWAP_STEPS, "cfg": 1.0, "sampler_name": SWAP_SAMPLER,
+            "scheduler": SWAP_SCHEDULER, "positive": ["10", 0], "negative": ["11", 0], "latent_image": ["10", 1], "denoise": 1.0}},
+        "8": {"class_type": "VAEDecode", "inputs": {"samples": [SAMPLER_NODE, 0], "vae": ["3", 0]}},
+        SAVE_NODE: {"class_type": "SaveImage", "inputs": {"images": ["8", 0],
+                                                          "filename_prefix": "%s/stills/%s" % (ROOT, name or clip["id"])}},
+    })
+    return graph
+
+
+def swap_check_graph(source, people, megapixels, prefix):
+    """Just the guide: picture 1 with the people marked, to check before rendering."""
+    graph = {}
+    guide = swap_guide_nodes(graph, source, people, megapixels)
+    graph[SAVE_NODE] = {"class_type": "SaveImage", "inputs": {"images": guide, "filename_prefix": prefix}}
+    return graph
+
+
 def upsampled_text(entry):
     """What the upsampler wrote, from a finished job's history, or None."""
     out = ((entry or {}).get("outputs") or {}).get(UPSAMPLED_NODE) or {}

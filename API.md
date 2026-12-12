@@ -169,6 +169,14 @@ cut to the render's length.
 - `POST /mmflow/api/preview`: the same body as generate; replies with what H3 would get (prompt texts, pictures,
   reference videos, model files) without rendering.
 - `GET /mmflow/api/loras`: the LoRA list again (after adding one).
+- **H3-Image Character swap** (pictures, not video): `POST /mmflow/api/generate` with
+  `{"kind": "pruna", "mode": "swap", "prompt": "<optional sentences>", "settings": {"model": "<an H3-Image model>",
+  "res": 4, "seedMode": "fixed", "seed": 1, "swapLora": "main|alternative"}, "slots": [picture1, red, blue, green],
+  "people": [{"x": 0.3, "y": 0.5}, ...]}`: slots are Add image ids (picture 1 is changed; one picture per picked
+  person, in red, blue, green order), people are points on picture 1 (0 to 1, up to 3). Whether it can run:
+  `options.pruna.swapWhy` (null when it can) and `options.pruna.swapLoras`. `POST /mmflow/api/h3image-swap-mark`
+  `{"image": id, "people": [...], "res": 4}` → `{prompt_id}`, then `GET /mmflow/api/h3image-swap-mark/{prompt_id}`:
+  picture 1 with the people hatched as the swap sees them (`{state, file, subfolder, error}`).
 - `GET /mmflow/api/refine`: the Refine pass's choices (`sizes`, `range`, `steps`), its default `strength`, and
   `upscaler`: the trained H3 latent upscaler, or null (then it draws up with bicubic, `why` says so).
 - `GET /mmflow/api/enhance`: whether smoother motion can run (`model`, the frame interpolation file, or null with `why`),

@@ -74,7 +74,7 @@ const state = {
   tab: "video",              // "video" | "image" | "klein" | "edit": "edit" is the editor (edit.js), the others the gallery and prompt
   negative: "",              // the Image tab's negative prompt (empty: the model's recommended one)
   negativeOpen: false,
-  drafts: { video: "", image: "", klein: "", kleinSwap: "", pruna: "", prunaSheet: "", edit: "" },   // each tab keeps its own prompt
+  drafts: { video: "", image: "", klein: "", kleinSwap: "", pruna: "", prunaSheet: "", prunaSwap: "", edit: "" },   // each tab keeps its own prompt
   videoSettings: { model: "HyperFlow H3 Flash", steps: 6, res: 0.6, aspect: "16:9", len: 5, seedMode: "random", seed: 48213, loras: [] },
   imageSettings: { model: "MOSS-Image SFT (INT8)", steps: 50, cfg: 3.0, res: 1.0, aspect: "1:1", seedMode: "random", seed: 48213, loras: [] },
   // size: "match" (image 1's shape) or an aspect ratio, which is also kept in aspect.
@@ -95,6 +95,8 @@ const state = {
   prunaMode: "image",
   prunaSlots: Array(9).fill(null),
   prunaSheetSlots: [null, null, null, null],
+  prunaSwapSlots: [null, null, null, null],   // Character swap: picture to change, then the red, blue and green people
+  prunaSwapPeople: [],                        // their points on picture 1: [{x, y}], red, blue, green in order
   prunaSheet: { preset: "standard", views: ["head_front", "head_side", "body_front", "body_side", "body_back"], roles: ["character", "face", "outfit", "detail"], bg: "white" },
   // Grid selection, for Delete: ids of the tiles that are ticked, and the last one clicked (for Shift ranges).
   picked: new Set(),
@@ -123,19 +125,23 @@ const isImage = () => state.tab === "image";
 const isKlein = () => state.tab === "klein";
 const isPruna = () => state.tab === "pruna";
 const sheetOn = () => isPruna() && state.prunaMode === "sheet";
+// The P-H3 tab's Character swap: people in picture 1 swapped for the people in pictures 2-4, on MiniMax H3-Image.
+const pSwapOn = () => isPruna() && state.prunaMode === "swap";
+const PSWAP = { check: null };   // Character swap's mark check, and picture 1 the people were picked on
 const swapOn = () => isKlein() && state.kleinMode === "swap";
 // The tabs whose results are pictures, and the tabs with named slots (Klein's image 1-4, Pruna's picture 1-9).
 const imageTab = () => isImage() || isKlein() || isPruna();
 const isSlotTab = () => isKlein() || isPruna();
 // Where the prompt box's text is kept: each tab, and Pruna's sheet notes apart from its image prompt.
-const draftKey = () => (sheetOn() ? "prunaSheet" : swapOn() ? "kleinSwap" : state.tab);
+const draftKey = () => (sheetOn() ? "prunaSheet" : pSwapOn() ? "prunaSwap" : swapOn() ? "kleinSwap" : state.tab);
 // The Image tab with Edit on: one slot, the picture to edit.
 const editOn = () => isImage() && state.imageEdit;
 // The tabs with picture slots in the prompt bar: Klein (image 1-4) and the Image tab's Edit (one picture).
 const hasSlots = () => isSlotTab() || editOn();
-const slots = () => (isKlein() ? (swapOn() ? state.kleinSwapSlots : state.kleinSlots) : isPruna() ? (sheetOn() ? state.prunaSheetSlots : state.prunaSlots) : state.imageEditSlot);
+const slots = () => (isKlein() ? (swapOn() ? state.kleinSwapSlots : state.kleinSlots) : isPruna() ? (sheetOn() ? state.prunaSheetSlots : pSwapOn() ? state.prunaSwapSlots : state.prunaSlots) : state.imageEditSlot);
 const ROLE_NAMES = { character: "character", face: "face", outfit: "outfit", detail: "detail" };
 const slotWord = (i) => (swapOn() ? (i === 0 ? "body" : i === 1 ? "face" : "face " + i) : isKlein() ? "image " + (i + 1) : sheetOn() ? (i ? ROLE_NAMES[state.prunaSheet.roles[i]] || "detail" : "character")
+  : pSwapOn() ? (i ? ["red", "blue", "green"][i - 1] + " person" : "picture to change")
   : isPruna() ? "picture " + (i + 1) : "the picture to edit");
 const SlotWord = (i) => slotWord(i).replace(/^./, (ch) => ch.toUpperCase());
 // "image 2" (Klein) or "picture 2" (Pruna) in a prompt.
@@ -482,6 +488,7 @@ function saveUi() {
       kleinMode: state.kleinMode, kleinSwapSlots: state.kleinSwapSlots, kleinSwapPrompt: state.drafts.kleinSwap, kleinSwapMask: state.kleinSwapMask,
       prunaSettings: state.prunaSettings, prunaPrompt: state.drafts.pruna, prunaSheetPrompt: state.drafts.prunaSheet, prunaMode: state.prunaMode,
       prunaSlots: state.prunaSlots, prunaSheetSlots: state.prunaSheetSlots, prunaSheet: state.prunaSheet,
+      prunaSwapSlots: state.prunaSwapSlots, prunaSwapPeople: state.prunaSwapPeople, prunaSwapPrompt: state.drafts.prunaSwap,
       imageEdit: state.imageEdit, imageEditSource: state.imageEditSlot[0],
       tab: state.tab }).catch(() => {});
   }, 400);
@@ -831,11 +838,20 @@ function renderPrunaBar() {
     return;
   }
   if (!on) return;
-  $("prunaMode").innerHTML = `<div class="seg">${[["image", "Image"], ["sheet", "Character sheet"]].map(([id, label]) =>
+  const canSwap = (OPT.pruna.models || []).some((m) => m.h3image);
+  // The picked people are points on picture 1: a different picture 1 needs them picked again.
+  if (PSWAP.source !== undefined && PSWAP.source !== state.prunaSwapSlots[0] && state.prunaSwapPeople.length) { state.prunaSwapPeople = []; PSWAP.check = null; saveUi(); }
+  PSWAP.source = state.prunaSwapSlots[0];
+  $("prunaMode").innerHTML = `<div class="seg">${[["image", "Image"], ["sheet", "Character sheet"], ...(canSwap ? [["swap", "Character swap"]] : [])].map(([id, label]) =>
     `<button class="${state.prunaMode === id ? "on" : ""}" data-act="prunaMode" data-id="${id}" aria-pressed="${state.prunaMode === id}">${label}</button>`).join("")}</div>
-    <span class="hint">${sheetOn() ? "A sheet of one character from several sides, drawn from its picture." : "Make a picture, or edit picture 1 with up to eight more as references."}</span>`;
+    <span class="hint">${sheetOn() ? "A sheet of one character from several sides, drawn from its picture."
+      : pSwapOn() ? (OPT.pruna.swapWhy ? esc(OPT.pruna.swapWhy) : "Up to three people in picture 1 become the people in pictures 2, 3 and 4 (red, blue, green), on MiniMax H3-Image. Full-body pictures work best.")
+      : "Make a picture, or edit picture 1 with up to eight more as references."}</span>
+    ${pSwapOn() ? `<div class="pswap-row"><button class="btn" data-act="openSwapPeople" ${state.prunaSwapSlots[0] ? "" : "disabled"}>${state.prunaSwapPeople.length ? state.prunaSwapPeople.length + (state.prunaSwapPeople.length === 1 ? " person" : " people") + " picked · change" : "Pick the people"}</button>
+      ${(OPT.pruna.swapLoras || []).length > 1 ? `<div class="seg">${[["main", "Stronger swap"], ["alternative", "Keeps the light"]].map(([id, label]) =>
+        `<button class="${(state.prunaSettings.swapLora || "main") === id ? "on" : ""}" data-act="swapLoraPick" data-id="${id}" title="${id === "main" ? "The main LoRA: better pose, hands and held objects; light and colour can shift" : "The alternative LoRA: keeps the source's light, contrast and grain; the swap is weaker"}">${label}</button>`).join("")}</div>` : ""}</div>` : ""}`;
   const pm = modelOf(state.prunaSettings.model);
-  $("enhanceToggle").hidden = h3img(pm);   // H3-Image reads the prompt as written
+  $("enhanceToggle").hidden = h3img(pm) || pSwapOn();   // H3-Image reads the prompt as written
   const en = state.prunaSettings.enhance && !h3img(pm);
   $("enhanceToggle").innerHTML = (en ? "− " : "+ ") + "Enhance prompt" + (en ? " · on" : "");
   $("enhanceToggle").classList.toggle("on", en);
@@ -986,6 +1002,67 @@ $("ppFrameBox").addEventListener("click", (e) => {
   PEOPLE.check = null;
   drawPeople(); saveUi();
 });
+
+// Character swap's people: click up to three people on picture 1; they're red, blue and green, in that order, and
+// become pictures 2, 3 and 4. "Check the marks" shows picture 1 hatched the way the swap will see it (SAM 3.1).
+const PSWAP_COLORS = [["red", "#EB2828"], ["blue", "#236EEB"], ["green", "#3CCD3C"]];
+const pswapKey = () => state.prunaSwapSlots[0] + ":" + state.prunaSwapPeople.map((p) => p.x + "," + p.y).join(";");
+function openSwapPeople() {
+  const r = slotRef(0, state.prunaSwapSlots);
+  if (!r) { say("Add the picture with the people to change first."); return; }
+  $("psImg").src = r.img;
+  if (PSWAP.check && PSWAP.check.key !== pswapKey()) PSWAP.check = null;
+  $("pswapModal").hidden = false;
+  drawSwapPeople();
+}
+function psRect() {
+  const img = $("psImg"), w = img.clientWidth, h = img.clientHeight;
+  const scale = Math.min(w / (img.naturalWidth || w), h / (img.naturalHeight || h));
+  const pw = (img.naturalWidth || w) * scale, ph = (img.naturalHeight || h) * scale;
+  return { left: (w - pw) / 2, top: (h - ph) / 2, width: pw, height: ph };
+}
+function drawSwapPeople() {
+  const r = psRect(), people = state.prunaSwapPeople;
+  $("psDots").innerHTML = people.map((p, i) => `<span class="pp-dot" style="left:${r.left + p.x * r.width}px;top:${r.top + p.y * r.height}px;background:${PSWAP_COLORS[i][1]}">${i + 1}</span>`).join("");
+  $("psList").innerHTML = people.length ? people.map((p, i) => {
+    const pic = slotRef(i + 1, state.prunaSwapSlots);
+    return `<div class="pp-row"><span class="pp-swatch" style="background:${PSWAP_COLORS[i][1]}"></span><b>${PSWAP_COLORS[i][0][0].toUpperCase() + PSWAP_COLORS[i][0].slice(1)} person</b>
+      becomes picture ${i + 2}${pic ? ` · @${esc(pic.name)}` : ` · <span class="warn">add it in the prompt bar</span>`}
+      <button class="ref-x pp-x" data-act="psRemove" data-id="${i}" aria-label="Remove the ${PSWAP_COLORS[i][0]} person">${ICON.x}</button></div>`;
+  }).join("") : `<p class="hint">Click a person on the picture above.</p>`;
+  $("psHint").textContent = people.length >= 3 ? "That's the most: 3 people." : "Click each person to replace, up to 3. Everyone else stays as they are.";
+  const ck = PSWAP.check;
+  $("psCheck").disabled = !people.length || ck?.state === "working";
+  $("psCheckOut").innerHTML = !ck ? "" : ck.state === "working" ? `<span class="hint">Finding and marking the people…</span>`
+    : ck.state === "failed" ? `<span class="hint warn">${esc(ck.error || "It didn't work.")}</span>`
+    : `<img src="${ck.url}" alt="Picture 1 with the people marked"><span class="hint">This is what the swap sees: each colour is one person. Wrong one? Remove them and click again.</span>`;
+}
+async function checkSwapPeople() {
+  const key = pswapKey();
+  PSWAP.check = { state: "working", key };
+  drawSwapPeople();
+  try {
+    const { prompt_id } = await api("POST", "h3image-swap-mark", { image: state.prunaSwapSlots[0], people: state.prunaSwapPeople, res: state.prunaSettings.res || 4 });
+    PSWAP.check.pid = prompt_id;
+    while (PSWAP.check?.pid === prompt_id) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const r = await api("GET", "h3image-swap-mark/" + prompt_id);
+      if (PSWAP.check?.pid !== prompt_id || r.state === "working") continue;
+      PSWAP.check = r.state === "done" ? { state: "done", key, url: fileUrl(r.subfolder, r.file) } : { state: "failed", key, error: r.error };
+      drawSwapPeople();
+    }
+  } catch (error) { PSWAP.check = { state: "failed", key, error: error.message }; drawSwapPeople(); }
+}
+$("psBox").addEventListener("click", (e) => {
+  if (state.prunaSwapPeople.length >= 3) return;
+  const box = $("psImg").getBoundingClientRect(), r = psRect();
+  const x = (e.clientX - box.left - r.left) / r.width, y = (e.clientY - box.top - r.top) / r.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  state.prunaSwapPeople = [...state.prunaSwapPeople, { x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000 }];
+  PSWAP.check = null;
+  drawSwapPeople(); saveUi();
+});
+$("psImg").addEventListener("load", () => { if (!$("pswapModal").hidden) drawSwapPeople(); });
 
 // With Motion from a video, some Video settings are the recipe's or the video's: the settings say which.
 function motionNote(model) {
@@ -1428,6 +1505,10 @@ const headOnly = () => swapOn() && state.kleinSettings.headOnly && !!maskFor(sta
 // What P-H3-Image (or with Enhance, its prompt upsampler) gets, as the server sends it.
 const PH3_RATIOS = { "1:1": 1, "4:3": 4 / 3, "3:2": 1.5, "16:9": 16 / 9, "21:9": 21 / 9, "3:1": 3, "4:1": 4, "3:4": 3 / 4, "2:3": 2 / 3, "9:16": 9 / 16 };
 function prunaSent() {
+  if (pSwapOn()) {
+    const n = state.prunaSwapPeople.length;
+    return n ? `Character swap (H3-Image, ${state.prunaSettings.swapLora === "alternative" ? "alternative" : "main"} LoRA): the ${["red", "blue", "green"].slice(0, n).join(", ")} ${n === 1 ? "person becomes" : "people become"} pictures ${Array.from({ length: n }, (_, k) => k + 2).join(", ")}, with BFS's prompt for ${n} colour${n === 1 ? "" : "s"}${state.prompt.trim() ? ", then:\n" + state.prompt.trim() : "."}` : "";
+  }
   const h3 = h3img(modelOf(state.prunaSettings.model)), [w, h] = prunaSize(), enhance = state.prunaSettings.enhance && !h3;
   const order = filledSlots();
   let text = sheetOn() ? sheetText()
@@ -1452,12 +1533,16 @@ function renderSlots() {
     ? `The prompt names ${empty.map((n) => word + " " + n).join(" and ")}, but ${empty.length > 1 ? "those slots are" : "that slot is"} empty`
     : swapOn() ? (list[0] && list[1] ? (list.filter(Boolean).length > 2 ? "The face goes onto the body; the other face pictures help with who it is." : "The face goes onto the body. More pictures of the same face help; notes are optional.")
       : list[0] ? "Now the face: the person whose head goes onto the body" : "First the body and scene: the picture that keeps its pose, light and background")
+    : pSwapOn() ? (!list[0] ? "First the picture with the people to change" : !state.prunaSwapPeople.length ? "Now click Pick the people above"
+      : list.slice(1, state.prunaSwapPeople.length + 1).every(Boolean) ? "Each picked person becomes the picture of their colour. A prompt is optional: a sentence per person for expression or gaze."
+      : `Add the ${["red", "blue", "green"].filter((c, k) => k < state.prunaSwapPeople.length && !list[k + 1]).join(" and ")} person's picture`)
     : sheetOn() ? (list[0] ? `${state.prunaSheet.views.length} view${state.prunaSheet.views.length === 1 ? "" : "s"} · the extra pictures help with the face, outfit or details` : "Add the character to draw")
     : isPruna() ? (filled ? `${filled} of 9 pictures · picture 1 is edited, the others are references` : "No pictures: it makes one from the prompt alone")
     : filled ? `${filled} of 4 pictures · drag one onto another slot to swap them` : "No pictures: Klein makes one from the prompt alone";
   $("hint").classList.toggle("warn", empty.length > 0);
   // Pruna's Image shows every filled slot and one more (at least four, at most nine).
-  const shown = isPruna() && !sheetOn() ? Math.min(9, Math.max(4, list.map(Boolean).lastIndexOf(true) + 2))
+  const shown = pSwapOn() ? Math.min(4, Math.max(2, state.prunaSwapPeople.length + 1, list.map(Boolean).lastIndexOf(true) + 1))
+    : isPruna() && !sheetOn() ? Math.min(9, Math.max(4, list.map(Boolean).lastIndexOf(true) + 2))
     // Face swap: body and face, then one more face slot at a time (up to five pictures).
     : swapOn() ? Math.min(5, Math.max(2, list.map(Boolean).lastIndexOf(true) + 2)) : list.length;
   $("refs").innerHTML = list.slice(0, shown).map((id, i) => {
@@ -1516,6 +1601,7 @@ function renderPrompt() {
       : isKlein() ? "Describe the edit. Call the pictures image 1, image 2, image 3 and image 4, for example: put the bag from image 2 in the hand of the woman in image 1."
       : sheetOn() ? "Optional notes for the sheet, for example: keep the scarf, no weapon."
       : swapOn() ? "Optional notes, added after the face swap prompt, for example: keep the glasses from the face."
+      : pSwapOn() ? "Optional: a short sentence per person for expression or gaze, for example: The red person smiles and looks at the camera."
       : isPruna() ? "Describe a picture, or the edit to picture 1. Call the pictures picture 1, picture 2 …, for example: put the lamp from picture 2 on the table in picture 1."
       : "Describe a shot. With pictures, write it as MiniMax does: &lt;Subject 1&gt; is … in &lt;Picture 1&gt;. (type @ to pick a picture)"}</span>`;
   if ($("prompt").value !== state.prompt) $("prompt").value = state.prompt;
@@ -2950,6 +3036,17 @@ function generateBody() {
   const prompt = state.prompt.trim();
   if (isPruna()) {
     const sheet = sheetOn(), list = slots();
+    if (pSwapOn()) {
+      if (OPT.pruna.swapWhy) return { error: OPT.pruna.swapWhy };
+      if (!list[0]) return { error: "Add the picture with the people to change first." };
+      const n = state.prunaSwapPeople.length;
+      if (!n) return { error: "Pick the people to swap on picture 1 first." };
+      const lack = ["red", "blue", "green"].filter((c, k) => k < n && !list[k + 1]);
+      if (lack.length) return { error: `Add the ${lack.join(" and ")} person's picture.` };
+      if (list.slice(n + 1).some(Boolean)) return { error: "There's a picture for a person who isn't picked: pick them on picture 1, or take the picture out." };
+      return { body: { kind: "pruna", mode: "swap", prompt, settings: { ...state.prunaSettings, model: modelOf(state.prunaSettings.model)?.h3image ? state.prunaSettings.model : ((OPT.pruna.models || []).find((m) => m.h3image) || {}).name },
+        slots: list, people: state.prunaSwapPeople } };
+    }
     if (sheet && !list[0]) return { error: "Add the character picture first." };
     if (!sheet && !prompt) return { error: "Write a prompt first." };
     const empty = emptyNamed(prompt);
@@ -3720,6 +3817,12 @@ const ACT = {
   },
   clearMotion: () => setMotion(null),
   openPeople: () => openPeople(),
+  openSwapPeople: () => openSwapPeople(),
+  psRemove: (id) => { state.prunaSwapPeople.splice(Number(id), 1); PSWAP.check = null; drawSwapPeople(); saveUi(); },
+  psClear: () => { state.prunaSwapPeople = []; PSWAP.check = null; drawSwapPeople(); saveUi(); },
+  psCheck: () => checkSwapPeople(),
+  psDone: () => { $("pswapModal").hidden = true; render(); },
+  swapLoraPick: (id) => { state.prunaSettings.swapLora = id; render(); saveUi(); },
   removePerson: (i) => { state.motionPeople = state.motionPeople.filter((_, k) => k !== Number(i)); PEOPLE.check = null; drawPeople(); saveUi(); },
   peopleCheck: () => checkPeople(),
   peopleClear: () => { state.motionPeople = []; PEOPLE.check = null; drawPeople(); saveUi(); },
@@ -4041,6 +4144,12 @@ const ACT = {
     if (id === state.prunaMode) return;
     state.drafts[draftKey()] = state.prompt;
     state.prunaMode = id;
+    // Character swap runs on MiniMax H3-Image at 4 MP, as its workflow does.
+    if (id === "swap" && !h3img(modelOf(state.prunaSettings.model))) {
+      const m = (OPT.pruna.models || []).find((x) => x.h3image);
+      if (m) { state.prunaSettings.model = m.name; state.prunaSettings.res = 4; }
+      state.prunaSettings.size = "match";
+    }
     state.prompt = state.drafts[draftKey()] || ""; state.caret = state.prompt.length;
     state.library.slot = null; state.settingsOpen = false;
     render(); saveUi();
@@ -4949,7 +5058,7 @@ async function load(first = true) {
       Object.assign(state.kleinSettings, ui.kleinSettings || {});
       Object.assign(state.prunaSettings, ui.prunaSettings || {});
       if (!OPT.pruna.enhance) state.prunaSettings.enhance = false;
-      state.prunaMode = ui.prunaMode === "sheet" ? "sheet" : "image";
+      state.prunaMode = ["sheet", "swap"].includes(ui.prunaMode) ? ui.prunaMode : "image";
       if (ui.prunaSheet && Array.isArray(ui.prunaSheet.views) && ui.prunaSheet.views.length) Object.assign(state.prunaSheet, ui.prunaSheet);
       state.imageEdit = !!ui.imageEdit && !!OPT.image.edit?.available;
       // Settings saved earlier must still suit what is installed, in every tab.
@@ -4991,6 +5100,9 @@ async function load(first = true) {
       const keep = (list, n) => Array.from({ length: n }, (_, i) => { const id = (list || [])[i]; return id && state.refs.some((r) => r.id === id) ? id : null; });
       state.prunaSlots = keep(ui.prunaSlots, 9);
       state.prunaSheetSlots = keep(ui.prunaSheetSlots, 4);
+      state.prunaSwapSlots = keep(ui.prunaSwapSlots, 4);
+      if (Array.isArray(ui.prunaSwapPeople)) state.prunaSwapPeople = ui.prunaSwapPeople.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)).slice(0, 3);
+      if (typeof ui.prunaSwapPrompt === "string") state.drafts.prunaSwap = ui.prunaSwapPrompt;
       state.kleinSwapSlots = keep(ui.kleinSwapSlots, 5);
       state.kleinSwapMask = ui.kleinSwapMask && ui.kleinSwapMask.mask ? ui.kleinSwapMask : null;
       state.kleinMode = ui.kleinMode === "swap" ? "swap" : "edit";

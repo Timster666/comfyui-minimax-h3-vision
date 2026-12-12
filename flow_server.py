@@ -342,6 +342,7 @@ async def get_state(request):
                               "missing": kwhy},
                     "pruna": {"models": pmodels, "aspects": PH3_ASPECTS, "megapixels": ph3_bridge.MEGAPIXELS,
                               "slots": ph3_bridge.SLOTS, "steps": ph3_bridge.STEPS, "enhance": bool(ph3_bridge.upsampler()),
+                              "swapWhy": ph3_bridge.swap_why(), "swapLoras": list(ph3_bridge.swap_loras()),
                               "missing": pwhy}},
     })
 
@@ -1286,6 +1287,15 @@ async def generate_pruna(prompt, s, body):
     if not model:
         raise web.HTTPBadRequest(text=why or "P-H3-Image isn't installed.")
     sheet = body.get("mode") == "sheet"
+    swap_on = body.get("mode") == "swap"
+    if swap_on:
+        if not model.get("h3image"):
+            model = next((m for m in models if m.get("h3image")), None)
+            if not model:
+                raise web.HTTPBadRequest(text="Character swap runs on MiniMax H3-Image: it isn't installed (ENABLE_H3_IMAGE=true).")
+        why = ph3_bridge.swap_why()
+        if why:
+            raise web.HTTPBadRequest(text=why)
     res = float(s.get("sheetRes" if sheet else "res", 8.0 if sheet else 4.0))
     if res not in model.get("megapixels", ph3_bridge.MEGAPIXELS):
         raise web.HTTPBadRequest(text="%s doesn't come in %g MP." % (model["name"], res))
@@ -1297,7 +1307,7 @@ async def generate_pruna(prompt, s, body):
     size = s.get("size") if s.get("size") == "match" or s.get("size") in PH3_ASPECTS else "match"
     seed = int(s.get("seed", 0)) if s.get("seedMode") == "fixed" else random.randrange(2 ** 31)
     loras = [{"name": str(l["name"]), "strength": float(l["strength"])} for l in s.get("loras", []) if l.get("on", True)]
-    count = 4 if sheet else ph3_bridge.SLOTS
+    count = 4 if sheet or swap_on else ph3_bridge.SLOTS
     slots = (list(body.get("slots") or []) + [None] * count)[:count]
     sheet_in = body.get("sheet") or {}
     if sheet:
@@ -1306,6 +1316,23 @@ async def generate_pruna(prompt, s, body):
             raise web.HTTPBadRequest(text="Pick at least one view.")
         if not slots[0]:
             raise web.HTTPBadRequest(text="Add the character picture first.")
+    elif swap_on:
+        people = body.get("people") or []
+        if not slots[0]:
+            raise web.HTTPBadRequest(text="Add the picture to change first (picture 1).")
+        if not isinstance(people, list) or not 1 <= len(people) <= 3:
+            raise web.HTTPBadRequest(text="Pick the people to swap on picture 1 (up to 3).")
+        try:
+            people = [{"x": round(float(p["x"]), 4), "y": round(float(p["y"]), 4)} for p in people]
+        except (KeyError, TypeError, ValueError):
+            raise web.HTTPBadRequest(text="Each person needs a point on picture 1.")
+        if any(not (0 <= p["x"] <= 1 and 0 <= p["y"] <= 1) for p in people):
+            raise web.HTTPBadRequest(text="A person's point is off the picture.")
+        for n, color in enumerate(("red", "blue", "green")[:len(people)], 2):
+            if not slots[n - 1]:
+                raise web.HTTPBadRequest(text="The %s person needs their picture in slot %d." % (color, n))
+        if any(slots[len(people) + 1:]):
+            raise web.HTTPBadRequest(text="There's a picture for a person who isn't picked: pick them on picture 1, or take the picture out.")
     elif not prompt:
         raise web.HTTPBadRequest(text="Write a prompt first.")
 
@@ -1324,7 +1351,7 @@ async def generate_pruna(prompt, s, body):
         if not os.path.exists(image_path(image)):
             raise web.HTTPBadRequest(text="The picture in slot %d (%s) is missing its file." % (n, image["name"]))
         pictures.append((n, image))
-    if not sheet:
+    if not sheet and not swap_on:
         empty = sorted({int(m) for m in ph3_bridge.PICTURE_RE.findall(prompt)} - {n for n, _ in pictures})
         if empty:
             raise web.HTTPBadRequest(text="The prompt mentions %s, but %s empty." % (
@@ -1348,18 +1375,21 @@ async def generate_pruna(prompt, s, body):
         return w, h, aspect
 
     text = sheet_in["text"].strip()[:6000] if sheet else ph3_bridge.model_prompt(prompt, [n for n, _ in pictures])
+    if swap_on:
+        text = ph3_bridge.swap_prompt(len(people), prompt)
     refs = ["%s/images/%s" % (ROOT, image["file"]) for _, image in pictures]
     made = []
     for run in runs:
         mp = res
         w, h, aspect = size_at(mp)
         h3image = bool(run.get("h3image"))
-        clip = {"id": "p" + uuid.uuid4().hex[:10], "kind": "image", "family": "ph3", "mode": "sheet" if sheet else "image",
-                "prompt": prompt or "Character sheet", "model": run["name"], "profile": run["id"],
-                "steps": run["steps"], "cfg": 1.0, "res": mp, "size": "sheet" if sheet else size, "aspect": aspect,
+        clip = {"id": "p" + uuid.uuid4().hex[:10], "kind": "image", "family": "ph3",
+                "mode": "sheet" if sheet else "swap" if swap_on else "image",
+                "prompt": prompt or ("Character sheet" if sheet else "Character swap" if swap_on else ""), "model": run["name"], "profile": run["id"],
+                "steps": ph3_bridge.SWAP_STEPS if swap_on else run["steps"], "cfg": 1.0, "res": mp, "size": "sheet" if sheet else size, "aspect": aspect,
                 "width": w, "height": h, "seed": seed, "loras": loras if run.get("loras", True) else [],
                 "enhance": enhance and not h3image,
-                "sent": ph3_bridge.sent_text(text, bool(pictures), enhance and not h3image, w, h, h3image),
+                "sent": text if swap_on else ph3_bridge.sent_text(text, bool(pictures), enhance and not h3image, w, h, h3image),
                 "status": "queued", "step": 0, "file": None, "subfolder": ROOT + "/stills", "starred": False,
                 "created": time.time() + 0.001 * len(made),
                 "slots": [next(({"id": i["id"], "name": i["name"]} for k, i in pictures if k == n), None) for n in range(1, count + 1)]}
@@ -1367,8 +1397,15 @@ async def generate_pruna(prompt, s, body):
             roles = (list(sheet_in.get("roles") or []) + ["character", "face", "outfit", "detail"])[:4]
             clip["sheet"] = {"views": [str(v) for v in sheet_in.get("views") or []][:16], "preset": str(sheet_in.get("preset") or ""),
                              "bg": str(sheet_in.get("bg") or "white"), "roles": [str(r) for r in roles], "ratio": ratio}
+        if swap_on:
+            clip["people"] = people
+            clip["swapLora"] = "alternative" if s.get("swapLora") == "alternative" and "alternative" in ph3_bridge.swap_loras() else "main"
+            clip["loras"] = []
         try:
-            graph = ph3_bridge.build_graph(clip, refs, name=clip_info.file_stem(clip))
+            if swap_on:
+                graph = ph3_bridge.swap_graph(clip, refs[0], refs[1:], people, run, name=clip_info.file_stem(clip))
+            else:
+                graph = ph3_bridge.build_graph(clip, refs, name=clip_info.file_stem(clip))
             clip["prompt_id"] = await queue(graph, clip_info.extra_data(clip, ph3_bridge.EXTRA_DATA))
         except ph3_bridge.Missing as error:
             raise web.HTTPBadRequest(text=str(error))
@@ -1977,6 +2014,42 @@ async def swap_mark(request):
     return web.json_response({"prompt_id": pid})
 
 
+async def h3image_swap_mark(request):
+    """POST /h3image-swap-mark {image, people, res}: picture 1 with the people marked in red, blue and green
+    hatching, as Character swap will send it. GET /h3image-swap-mark/{prompt_id}: {state, file, subfolder, error}."""
+    if request.method == "GET":
+        pid = request.match_info["pid"]
+        running, waiting = comfy_link.queue_state()
+        if pid in running or pid in waiting:
+            return web.json_response({"state": "working"})
+        entry = comfy_link.history(pid) or {}
+        images = ((entry.get("outputs") or {}).get(ph3_bridge.SAVE_NODE) or {}).get("images") or []
+        if images:
+            return web.json_response({"state": "done", "file": images[0]["filename"], "subfolder": images[0].get("subfolder") or ""})
+        return web.json_response({"state": "failed", "error": comfy_link.failure(entry)})
+    body = await request.json()
+    why = ph3_bridge.swap_why()
+    if why:
+        raise web.HTTPBadRequest(text=why)
+    try:
+        people = [{"x": float(p["x"]), "y": float(p["y"])} for p in (body.get("people") or [])][:3]
+    except (KeyError, TypeError, ValueError):
+        raise web.HTTPBadRequest(text="Each person needs a point on picture 1.")
+    if not people:
+        raise web.HTTPBadRequest(text="Click a person on picture 1.")
+    async with _lock:
+        image = next((i for i in read_project()["images"] if i["id"] == body.get("image")), None)
+    if not image or not os.path.exists(image_path(image)):
+        raise web.HTTPBadRequest(text="Picture 1 isn't in the Add image library any more.")
+    try:
+        graph = ph3_bridge.swap_check_graph("%s/images/%s" % (ROOT, image["file"]), people, float(body.get("res") or 4.0),
+                                            "%s/marks/swap_%s" % (ROOT, image["id"]))
+        pid = await comfy_link.queue_prompt(graph, {}, None)
+    except (ph3_bridge.Missing, comfy_link.Refused) as error:
+        raise web.HTTPBadRequest(text=str(error))
+    return web.json_response({"prompt_id": pid})
+
+
 def numbered(folder, stem, ext):
     """A free file name the way ComfyUI numbers its outputs: stem_00001_.ext, stem_00002_.ext, ..."""
     n = 1
@@ -2315,6 +2388,8 @@ ROUTES = (
     ("POST", "/mmflow/api/clips/{id}/swap", swaps),
     ("POST", "/mmflow/api/clips/{id}/swap-mark", swap_mark),
     ("GET", "/mmflow/api/swap-mark/{pid}", swap_mark),
+    ("POST", "/mmflow/api/h3image-swap-mark", h3image_swap_mark),
+    ("GET", "/mmflow/api/h3image-swap-mark/{pid}", h3image_swap_mark),
     ("POST", "/mmflow/api/import", import_clip),
     ("PATCH", "/mmflow/api/clips/{id}", update_clip),
     ("DELETE", "/mmflow/api/clips/{id}", delete_clip),

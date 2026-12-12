@@ -132,12 +132,33 @@ class MarkPeople(io.ComfyNode):
             inputs=[io.Image.Input("images"), io.Model.Input("sam_model"), io.Clip.Input("sam_clip"),
                     io.String.Input("people", default='[{"x": 0.5, "y": 0.5, "color": "#DC463C"}]',
                                     tooltip='JSON: [{"x", "y", "color"}], x and y from 0 to 1 across and down the first frame.'),
-                    io.Float.Input("opacity", default=1.0, min=0.1, max=1.0, step=0.05)],
+                    io.Float.Input("opacity", default=1.0, min=0.1, max=1.0, step=0.05),
+                    io.Combo.Input("style", options=["solid", "hatching"], default="solid", optional=True,
+                                   tooltip="solid: each person painted over in their colour. hatching: diagonal lines in their colour "
+                                           "and a line round them, the rest of them left visible (the mark Alissonerdx's H3 Image "
+                                           "Character Swap by Color LoRA was trained on).")],
             outputs=[io.Image.Output(display_name="images"), io.Mask.Output(display_name="mask")],
         )
 
+    @staticmethod
+    def hatching(mask, scale):
+        """How much of the colour goes on each pixel of a hatched mark: diagonal lines across the person and a line
+        just inside their edge, about 1% of their size wide, the lines about 9% apart."""
+        import cv2
+        width = max(2.5, scale * 0.01)
+        period = max(width * 7, scale * 0.09)
+        h, w = mask.shape
+        y = torch.arange(h, dtype=torch.float32)[:, None]
+        x = torch.arange(w, dtype=torch.float32)[None, :]
+        slope = 0.29
+        distance = ((y + slope * x + period) % period - period / 2).abs() / (1 + slope ** 2) ** 0.5
+        lines = (width / 2 + 0.5 - distance).clamp(0, 1)
+        inside = torch.from_numpy(cv2.distanceTransform(mask.numpy().astype("uint8"), cv2.DIST_L2, 5))
+        edge = (width + 0.5 - inside).clamp(0, 1)
+        return torch.maximum(lines, edge) * mask.float()
+
     @classmethod
-    def execute(cls, images, sam_model, sam_clip, people, opacity) -> io.NodeOutput:
+    def execute(cls, images, sam_model, sam_clip, people, opacity, style="solid") -> io.NodeOutput:
         from comfy.ldm.sam3.tracker import unpack_masks
         from comfy_extras.nodes_sam3 import SAM3_Detect, SAM3_VideoTrack
         n, h, w = images.shape[:3]
@@ -183,10 +204,20 @@ class MarkPeople(io.ComfyNode):
                         followed = torch.nn.functional.interpolate(followed, size=(h, w), mode="nearest")
                     mask |= followed[:, 0] > 0.5
             mask[0] = seed[0].bool()
-            # A few pixels more all round, so hair, fingers and blurred edges of the original are painted too.
-            mask = torch.nn.functional.max_pool2d(mask.float()[:, None], 2 * grow + 1, stride=1, padding=grow)[:, 0] > 0.5
             color = str(person["color"]).lstrip("#")
             rgb = torch.tensor([int(color[i:i + 2], 16) / 255 for i in (0, 2, 4)], dtype=images.dtype)
+            if style == "hatching":
+                # The person as SAM found them (no growing): lines over them, so what's between shows through.
+                ys, xs = torch.where(mask[0])
+                scale = max(64, min(int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1))) if len(xs) else 64
+                for i in range(n):
+                    if bool(mask[i].any()):
+                        alpha = cls.hatching(mask[i], scale)[..., None].to(images.dtype)
+                        marked[i] = marked[i] * (1 - alpha) + rgb * alpha
+                union |= mask
+                continue
+            # A few pixels more all round, so hair, fingers and blurred edges of the original are painted too.
+            mask = torch.nn.functional.max_pool2d(mask.float()[:, None], 2 * grow + 1, stride=1, padding=grow)[:, 0] > 0.5
             marked[mask] = rgb if opacity >= 1 else images[mask] * (1 - opacity) + rgb * opacity
             union |= mask
         return io.NodeOutput(marked, union.float())
