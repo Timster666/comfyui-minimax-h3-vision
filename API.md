@@ -119,6 +119,7 @@ A clip record (the fields you'll use):
   "enhance": { "frames": 2, "sharpen": "light", "size": 1080, "upscaler": "seedvr2_3b_int8_convrot.safetensors",
                "detail": "medium" },   // detail: soft / medium / full (how much SeedVR2 vs a plain enlargement)
   "fps": 48,  // when enhanced; "from": the video it was made from. width/height stay the render's size
+  "unet": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",  // the model file the render loaded (fl2va or ref2va)
   "refine": { "size": 1080, "strength": 0.3, "steps": 3, "width": 1888, "height": 1088, "upscaler": "…" | null }
               // when it had a Refine pass: the size it came out. While it runs, the second pass reports progress
               // on node "158" (after the first pass's "15")
