@@ -745,6 +745,13 @@ class _Preview(BaseException):
         self.graph = graph
 
 
+def model_file(graph):
+    """The file name of the model a render loads (its UNETLoader "1"): shows whether H3 used its fl2va or ref2va model."""
+    node = graph.get("1") or {}
+    name = (node.get("inputs") or {}).get("unet_name")
+    return os.path.basename(str(name).replace("\\", "/")) if node.get("class_type") == "UNETLoader" and name else None
+
+
 async def queue(graph, extra, client_id=None):
     """Put a render's job in ComfyUI's queue, and keep a copy, so it can wait while the queue is stopped and go back
     in after a restart. Returns ComfyUI's prompt id. A new render while the queue is stopped starts it: the held
@@ -1079,6 +1086,7 @@ async def generate(request):
         if clip.get("enhance"):
             size = clip.get("refine") or clip
             clip["fps"] = enhance.apply(graph, clip["enhance"], short=min(size.get("width") or 0, size.get("height") or 0))
+        clip["unet"] = model_file(graph)
         clip["prompt_id"] = await queue(graph, clip_info.extra_data(clip), body.get("client_id"))
     except h3_graph.Missing as error:
         raise web.HTTPBadRequest(text=str(error))
@@ -1804,6 +1812,7 @@ async def faces(request):
         graph = face_refine.build(clip, images, "%s/%s" % (source.get("subfolder") or ROOT + "/clips", source["file"]),
                                   face_refine.has_audio(path), face="%s/images/%s" % (ROOT, face["file"]) if face else None,
                                   strength=strength, name=clip_info.file_stem(clip) + "_faces")
+        clip["unet"] = model_file(graph)
         clip["prompt_id"] = await queue(graph, clip_info.extra_data(clip), body.get("client_id"))
     except (h3_graph.Missing, ValueError) as error:
         raise web.HTTPBadRequest(text=str(error))
@@ -1860,6 +1869,7 @@ async def enhance_route(request):
         graph = enhance.build("%s/%s" % (source.get("subfolder") or ROOT + "/clips", source["file"]), opts,
                               clip_info.file_stem(clip) + "_enhanced", face_refine.has_audio(path) and not source.get("silent"), fps,
                               short)
+        clip["unet"] = model_file(graph)
         clip["prompt_id"] = await queue(graph, clip_info.extra_data(clip), body.get("client_id"))
     except Exception as error:
         LOG.exception("MiniMax H3 Vision couldn't queue Enhance")

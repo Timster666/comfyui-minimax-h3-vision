@@ -2657,6 +2657,7 @@ function renderClipSide(c) {
     ${refsFacts(c)}
     <dl class="facts">
       <dt>Model</dt><dd>${esc(c.model)}</dd>
+      ${c.unet ? `<dt>Model file</dt><dd>${/fl2va|t2va/i.test(c.unet) ? "Text / first-frame (fl2va)" : /ref2va/i.test(c.unet) ? "Reference (ref2va)" : "Reference model"}<span class="fact-file" title="${esc(c.unet)}">${esc(c.unet.replace(/\.safetensors$/, ""))}</span></dd>` : ""}
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Resolution</dt><dd>${mpText(c.res)} (${c.width}×${c.height})</dd>
       <dt>Aspect</dt><dd>${c.aspect}</dd>
