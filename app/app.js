@@ -59,6 +59,7 @@ const state = {
   refs: [],                  // every uploaded image: {id, name, file, added, img, tone}
   attached: [],              // ids of the images in the prompt bar
   motion: null,              // Motion from: the id of the video that gives a render its motion (Motion Transfer)
+  keyframes: { first: null, last: null, middle: [] },   // Keyframes: pictures the video starts on, ends on and passes through ({id, t})
   motionMethod: "tara",      // "tara" (Motion Transfer TARA v1.0, several people) or "guide" (Motion Transfer v1.0)
   motionWhy: { tara: null, swap: null },  // why a method can't run here (from GET swap)
   motionPeople: [],          // Motion's picked people: [{x, y, picture}], painted in PEOPLE_COLORS' order
@@ -482,7 +483,7 @@ function saveUi() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     state.drafts[draftKey()] = state.prompt;
-    api("PUT", "ui", { settings: state.videoSettings, imageSettings: state.imageSettings, attached: state.attached, motion: state.motion, motionMethod: state.motionMethod, motionPeople: state.motionPeople, motionExtra: state.motionExtra, motionDmd: state.motionDmd, enhance: state.enhance, mixes: state.mixes, perRow: state.perRow,
+    api("PUT", "ui", { settings: state.videoSettings, imageSettings: state.imageSettings, attached: state.attached, motion: state.motion, keyframes: state.keyframes, motionMethod: state.motionMethod, motionPeople: state.motionPeople, motionExtra: state.motionExtra, motionDmd: state.motionDmd, enhance: state.enhance, mixes: state.mixes, perRow: state.perRow,
       prompt: state.drafts.video, imagePrompt: state.drafts.image, imageNegative: state.negative, negativeOpen: state.negativeOpen,
       kleinSettings: state.kleinSettings, kleinPrompt: state.drafts.klein, kleinSlots: state.kleinSlots,
       kleinMode: state.kleinMode, kleinSwapSlots: state.kleinSwapSlots, kleinSwapPrompt: state.drafts.kleinSwap, kleinSwapMask: state.kleinSwapMask,
@@ -912,7 +913,7 @@ function renderRefs() {
       </span>
       <button class="ref-name pic-tag" data-act="insertPicture" data-id="${i}" title="Put &lt;${r.tag} ${r.n}&gt; in the prompt at the cursor">${r.tag} ${r.n}</button>
     </div>`).join("") + `
-    <button class="add-ref" id="addRef" data-act="openLibrary" aria-expanded="${state.library.open}" ${full ? "disabled" : ""} title="Add a picture (up to 9) or a reference video (up to 3)">${ICON.plus}Add image or video</button>` + motionChip();
+    <button class="add-ref" id="addRef" data-act="openLibrary" aria-expanded="${state.library.open}" ${full ? "disabled" : ""} title="Add a picture (up to 9) or a reference video (up to 3)">${ICON.plus}Add image or video</button>` + motionChip() + keyframesChip();
 }
 
 // Motion from: a video whose motion, timing, camera and sound a render takes (Alissonerdx's Motion Transfer v1.0).
@@ -934,6 +935,61 @@ function motionChip() {
       <button class="ref-x motion-x" data-act="clearMotion" aria-label="Stop taking the motion of this video">${ICON.x}</button>
     </div>`;
 }
+// Keyframes: pictures the video starts on (first), ends on (last) and passes through (middle frames, each at its
+// own time). They run on H3's image-to-video (fl2va) model, so they don't mix with pictures in the bar, RefMods or
+// Motion from.
+const KF_MIDDLE = 4, KF_GAP = 0.5;
+const kfPic = (id) => (id ? state.refs.find((r) => r.id === id && !isVideoRef(r)) : null);
+const kfClean = () => ({ first: kfPic(state.keyframes.first) ? state.keyframes.first : null, last: kfPic(state.keyframes.last) ? state.keyframes.last : null,
+  middle: state.keyframes.middle.filter((m) => kfPic(m.id)).map((m) => ({ id: m.id, t: m.t })) });
+const kfOn = () => { const k = kfClean(); return !!(k.first || k.last || k.middle.length); };
+const KF = { pick: null };   // which slot the picture grid fills: "first", "last" or a middle frame's index
+function keyframesChip() {
+  const k = kfClean(), n = (k.first ? 1 : 0) + (k.last ? 1 : 0) + k.middle.length;
+  if (!n) return `<button class="add-ref motion-add" data-act="openKeyframes" title="Start, end or pass through pictures you choose (first, middle and last frames)">${ICON.plus}Keyframes…</button>`;
+  const thumbs = [k.first, ...k.middle.map((m) => m.id), k.last].filter(Boolean).map((id) => `<img src="${kfPic(id).img}" alt="">`).join("");
+  const parts = [k.first ? "first" : "", k.middle.length ? k.middle.length + " middle" : "", k.last ? "last" : ""].filter(Boolean).join(" · ");
+  return `<div class="motion-chip kf-chip" title="The video starts on, passes through and ends on these pictures">
+      <span class="kf-thumbs">${thumbs}</span>
+      <span class="motion-text"><b>Keyframes</b><button class="link" data-act="openKeyframes">${parts} · change</button></span>
+      <button class="ref-x motion-x" data-act="clearKeyframes" aria-label="Stop using keyframes">${ICON.x}</button>
+    </div>`;
+}
+function openKeyframes() {
+  KF.pick = null;
+  $("kfModal").hidden = false;
+  drawKeyframes();
+}
+function kfLength() { return Number(state.videoSettings.len) || 5; }
+function kfSlot(label, id, pick, extra = "") {
+  const r = kfPic(id);
+  return `<div class="kf-slot ${KF.pick === pick ? "on" : ""}">
+      <button class="kf-pic" data-act="kfPick" data-id="${pick}" title="${r ? "Click to change" : "Click, then a picture below"}">${r ? `<img src="${r.img}" alt="">` : `<span>${ICON.plus}</span>`}</button>
+      <div class="kf-info"><b>${label}</b>${r ? `<span class="hint">@${esc(r.name)}</span>` : `<span class="hint">None</span>`}${extra}</div>
+      ${r ? `<button class="ref-x pp-x" data-act="kfClear" data-id="${pick}" aria-label="Take the ${label.toLowerCase()} out">${ICON.x}</button>` : ""}
+    </div>`;
+}
+function drawKeyframes() {
+  const k = state.keyframes, len = kfLength();
+  const middle = k.middle.map((m, i) => kfSlot("Middle frame " + (i + 1), m.id, String(i),
+    `<label class="kf-time">at <input type="number" min="${KF_GAP}" max="${Math.max(KF_GAP, len - KF_GAP)}" step="0.1" value="${m.t}" data-change="kfTime" data-id="${i}"> s <span class="hint">of ${len} s</span></label>`)).join("");
+  $("kfSlots").innerHTML = kfSlot("First frame", k.first, "first") + middle
+    + (k.middle.length < KF_MIDDLE ? `<button class="mix-save kf-add" data-act="kfAddMiddle">+ Middle frame</button>` : "")
+    + kfSlot("Last frame", k.last, "last");
+  const pics = state.refs.filter((r) => !isVideoRef(r));
+  $("kfGrid").innerHTML = KF.pick === null ? `<p class="hint">Click a slot above, then the picture for it.</p>`
+    : pics.length ? `<p class="hint">Picture for the ${KF.pick === "first" ? "first frame" : KF.pick === "last" ? "last frame" : "middle frame " + (Number(KF.pick) + 1)}:</p>
+      <div class="kf-grid">${pics.map((r) => `<button class="kf-choice" data-act="kfChoose" data-id="${r.id}" title="@${esc(r.name)}"><img src="${r.img}" alt="@${esc(r.name)}"></button>`).join("")}</div>`
+    : `<p class="hint">No pictures yet: add them in Add image first.</p>`;
+  const clash = [state.attached.length ? "pictures in the prompt bar" : "", (state.videoSettings.refmods || []).length ? "RefMods" : "", state.motion && motionSource(state.motion) ? "Motion from" : ""].filter(Boolean);
+  $("kfWarn").hidden = !clash.length;
+  $("kfWarn").textContent = clash.length ? `Keyframes run on H3's image-to-video model, which doesn't take ${clash.join(", ")}: take ${clash.length > 1 ? "them" : "it"} out before rendering.` : "";
+}
+function kfSet(pick, id) {
+  if (pick === "first" || pick === "last") state.keyframes[pick] = id;
+  else if (state.keyframes.middle[Number(pick)]) state.keyframes.middle[Number(pick)].id = id;
+}
+
 // Pick the people: click each person on the video's first frame and say which picture they become. Each is painted
 // in a colour through the clip (SAM 3), and with an empty prompt Vision writes the author's prompt for them.
 const PEOPLE_COLORS = [["red", "#DC463C"], ["blue", "#2D7DE1"], ["green", "#32B45A"], ["yellow", "#EBCD23"]];
@@ -3074,6 +3130,7 @@ function generateBody() {
     slots: isKlein() ? state.kleinSlots : undefined, edit: editOn() ? state.imageEditSlot[0] : undefined,
     pictures: state.tab === "video" ? state.attached.filter((id) => state.refs.some((r) => r.id === id)) : undefined,
     motion: state.tab === "video" && state.motion && motionSource(state.motion) ? state.motion : undefined,
+    keyframes: state.tab === "video" && kfOn() ? kfClean() : undefined,
     motionMethod: motionMethodNow(),
     motionDmd: state.motionDmd,
     enhance: state.enhance,
@@ -3818,6 +3875,24 @@ const ACT = {
   },
   clearMotion: () => setMotion(null),
   openPeople: () => openPeople(),
+  openKeyframes: () => openKeyframes(),
+  clearKeyframes: () => { state.keyframes = { first: null, last: null, middle: [] }; render(); saveUi(); },
+  kfPick: (id) => { KF.pick = KF.pick === id ? null : id; drawKeyframes(); },
+  kfChoose: (id) => { if (KF.pick === null) return; kfSet(KF.pick, id); KF.pick = null; drawKeyframes(); render(); saveUi(); },
+  kfClear: (id) => { if (id === "first" || id === "last") state.keyframes[id] = null; else state.keyframes.middle.splice(Number(id), 1); KF.pick = null; drawKeyframes(); render(); saveUi(); },
+  kfAddMiddle: () => {
+    const len = kfLength(), times = state.keyframes.middle.map((m) => m.t);
+    // Halfway through the biggest gap between the frames that are already there.
+    const marks = [0, ...times.slice().sort((a, b) => a - b), len];
+    let best = 0;
+    for (let i = 1; i < marks.length; i++) if (marks[i] - marks[i - 1] > marks[best + 1] - marks[best]) best = i - 1;
+    const t = Math.round(((marks[best] + marks[best + 1]) / 2) * 10) / 10;
+    state.keyframes.middle.push({ id: null, t });
+    state.keyframes.middle.sort((a, b) => a.t - b.t);
+    KF.pick = String(state.keyframes.middle.findIndex((m) => m.t === t && !m.id));
+    drawKeyframes(); saveUi();
+  },
+  kfDone: () => { state.keyframes.middle = state.keyframes.middle.filter((m) => m.id); $("kfModal").hidden = true; render(); saveUi(); },
   openSwapPeople: () => openSwapPeople(),
   psRemove: (id) => { state.prunaSwapPeople.splice(Number(id), 1); PSWAP.check = null; drawSwapPeople(); saveUi(); },
   psClear: () => { state.prunaSwapPeople = []; PSWAP.check = null; drawSwapPeople(); saveUi(); },
@@ -4270,6 +4345,7 @@ const ACT = {
       { sampler: c.sampler || "", scheduler: c.scheduler || "" });
     if (kindOf(c) === "video") state.motion = c.motion && motionSource(c.motion.from) ? c.motion.from : null;
     if (c.motion?.method) state.motionMethod = c.motion.method;
+    if (kindOf(c) === "video") state.keyframes = c.keyframes ? { first: c.keyframes.first || null, last: c.keyframes.last || null, middle: (c.keyframes.middle || []).map((m) => ({ ...m })) } : { first: null, last: null, middle: [] };
     if (kindOf(c) === "image") {
       state.negative = c.negative != null ? c.negative : negativeDefault(c.model);
       // An edit comes back as an edit, with its picture when it's still in Add image.
@@ -4401,6 +4477,14 @@ const CHANGE = {
   refineSize: (el) => { state.settings.refine = { ...refineOf(state.settings), size: Number(el.value) }; render(); $("pill").textContent = summary(); saveUi(); },
   refineStrength: (el) => { state.settings.refine = { ...refineOf(state.settings), strength: Number(el.value) }; render(); saveUi(); },
   sampler: (el) => { state.settings.sampler = el.value; render(); },
+  kfTime: (el) => {
+    const m = state.keyframes.middle[Number(el.dataset.id)];
+    if (!m) return;
+    const len = kfLength();
+    m.t = Math.round(Math.min(len - KF_GAP, Math.max(KF_GAP, Number(el.value) || KF_GAP)) * 10) / 10;
+    state.keyframes.middle.sort((a, b) => a.t - b.t);
+    drawKeyframes(); saveUi();
+  },
   vaeVideo: (el) => { state.settings.vae = el.value; render(); },
   vaeAudio: (el) => { state.settings.audio_vae = el.value; render(); },
   scheduler: (el) => { state.settings.scheduler = el.value; render(); },
@@ -5117,6 +5201,7 @@ async function load(first = true) {
       const fromSubjects = (ui.subjects || []).flatMap((x) => x.refs || []);
       state.attached = [...new Set([...(ui.attached || []), ...fromSubjects])].filter((id) => state.refs.some((r) => r.id === id));
       state.motion = ui.motion && motionSource(ui.motion) ? ui.motion : null;
+      if (ui.keyframes && typeof ui.keyframes === "object") state.keyframes = { first: ui.keyframes.first || null, last: ui.keyframes.last || null, middle: Array.isArray(ui.keyframes.middle) ? ui.keyframes.middle.filter((m) => m && m.id && Number.isFinite(m.t)) : [] };
       state.motionMethod = ["guide", "swap"].includes(ui.motionMethod) ? ui.motionMethod : "tara";
       state.motionPeople = state.motion && Array.isArray(ui.motionPeople) ? ui.motionPeople : [];
       state.motionExtra = typeof ui.motionExtra === "string" ? ui.motionExtra : "";

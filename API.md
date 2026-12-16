@@ -92,6 +92,13 @@ state: leave it alone; `PUT /mmflow/api/ui` is Vision's) and `edit` (its editor)
 
 The reply is `{"clip": {...}}`, the new clip, queued. Its `id` is how you follow it.
 
+**Keyframes.** Add `"keyframes": {"first": "<id>", "last": "<id>", "middle": [{"id": "<id>", "t": 2.5}]}` (any one
+of them is enough; ids are pictures from `images`, not videos) for a video that starts on, passes through and ends on
+those pictures. `t` is seconds from the start; middle frames (up to 4) are kept at least 0.5 s apart and from both
+ends, or the request is refused. Keyframes run on the family's fl2va model (MiniMax H3, Turbo, HyperFlow), so they
+can't go with `pictures`, RefMods or motion. Each picture is center-cropped to the video's shape. The clip keeps
+`keyframes` as sent (middle frames in time order), and its `refs` list the pictures.
+
 **References in the prompt.** With `pictures`, the prompt is sent to H3 as written, and names the references by
 kind and order: pictures as `<Picture 1>` … `<Picture 9>`, videos as `<Video 1>` … `<Video 3>`, each kind counted on
 its own along the `pictures` list. A tag with no reference behind it is refused with a message. Without `pictures`,

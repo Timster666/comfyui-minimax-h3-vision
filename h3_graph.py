@@ -356,9 +356,17 @@ def build_graph(clip, images, files=None, name=None):
         cast = [image for image in images if image["id"] in mentioned and image.get("kind") != "video"][:H3_PICTURES]
         videos = []
 
+    # Keyframes (first, last and middle frames) are the fl2va model's: pictures as references aren't, so a render
+    # with keyframes goes to fl2va and its pictures are the frames, not references.
+    keyframes = clip.get("keyframes")
+    if keyframes:
+        if not unet_text:
+            raise Missing("Keyframes need a model with an image-to-video (fl2va) file: MiniMax H3, MiniMax H3 Turbo "
+                          "or HyperFlow H3 Flash.")
+        cast, videos = [], []
     # A family's fl2va model takes a prompt alone. Anything with pictures, or with RefMods (references too, which
     # only the ref2va model reads), goes to its ref2va model.
-    unet = unet_ref if cast or videos or clip.get("refmods") or not unet_text else unet_text
+    unet = unet_ref if (cast or videos or clip.get("refmods") or not unet_text) and not keyframes else unet_text
     text_only = unet == unet_text and not cast and not videos
     if (cast or videos) and verbatim:
         prompt = clip["prompt"].strip()
@@ -409,6 +417,8 @@ def build_graph(clip, images, files=None, name=None):
             # from the prompt.
             if video.get("audio") and video.get("sound"):
                 graph["10"]["inputs"]["ref_video_audios.ref_video_audio_%s" % index] = [node, 1]
+    if keyframes:
+        add_keyframes(graph, keyframes, images, width, height, length)
     if is_hyperflow(unet):
         # Few-step and CFG-free, on its own two-time schedule.
         graph["1"] = {"class_type": "MMVisionHyperFlowLoader", "inputs": {"unet_name": unet}}
@@ -429,6 +439,43 @@ def build_graph(clip, images, files=None, name=None):
         from . import refmod_bridge
         refmod_bridge.add_to(graph, clip["refmods"])
     return graph
+
+
+KEYFRAME_NODE = 190   # the middle frames' Add Guide nodes (190 and up); their pictures are 200 and up
+
+
+def keyframe_frame(t, length):
+    """The frame a middle keyframe at t seconds lands on: inside the video, not on its first or last frame."""
+    return max(1, min(length - 2, int(round(float(t) * FPS))))
+
+
+def add_keyframes(graph, keyframes, images, width, height, length):
+    """First and last frame on MiniMax H3 Image to Video, middle frames each pinned on its own frame with ComfyUI's
+    Add Guide for MiniMax H3, chained after it. Each picture is cropped to the video's shape first (the node would
+    stretch a first frame that isn't)."""
+    by_id = {image["id"]: image for image in images}
+
+    def picture(node, image_id):
+        image = by_id[image_id]
+        graph[str(node)] = {"class_type": "MMVisionLoadStill", "inputs": {"file": "%s/images/%s" % (ROOT, image["file"])}}
+        graph[str(node + 1)] = {"class_type": "ImageScale", "inputs": {
+            "image": [str(node), 0], "upscale_method": "lanczos", "width": width, "height": height, "crop": "center"}}
+        return [str(node + 1), 0]
+
+    node = 200
+    for key in ("first", "last"):
+        if keyframes.get(key):
+            graph["10"]["inputs"][key + "_frame"] = picture(node, keyframes[key])
+            node += 2
+    positive = ["10", 0]
+    for n, middle in enumerate(keyframes.get("middle") or []):
+        guide = str(KEYFRAME_NODE + n)
+        graph[guide] = {"class_type": "MiniMaxH3AddGuide", "inputs": {
+            "positive": positive, "vae": ["3", 0], "latent": ["10", 1], "image": picture(node, middle["id"]),
+            "frame_idx": keyframe_frame(middle["t"], length)}}
+        node += 2
+        positive = [guide, 0]
+    graph["13"]["inputs"]["conditioning"] = positive
 
 
 def clip_loras(clip, files):
