@@ -85,6 +85,15 @@ def apply(graph, clip, opts):
     graph[COND] = copy.deepcopy(graph["10"])
     graph[COND]["inputs"].update(width=width, height=height)
     conditioning = [COND, 0]
+    # Middle keyframes again, on the bigger latent (Add Guide fits each picture to it).
+    from .h3_graph import KEYFRAME_NODE
+    n = 0
+    while str(KEYFRAME_NODE + n) in graph:
+        guide = str(KEYFRAME_NODE + 40 + n)
+        graph[guide] = copy.deepcopy(graph[str(KEYFRAME_NODE + n)])
+        graph[guide]["inputs"].update(positive=conditioning, latent=[COND, 1])
+        conditioning = [guide, 0]
+        n += 1
     from . import refmod_bridge
     if refmod_bridge.APPLY_NODE in graph:
         graph[APPLY] = copy.deepcopy(graph[refmod_bridge.APPLY_NODE])

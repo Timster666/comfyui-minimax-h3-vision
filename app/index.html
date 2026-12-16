@@ -435,6 +435,20 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
 #psCheckOut img { display: block; width: 100%; max-height: 40vh; object-fit: contain; border-radius: 8px; margin-bottom: 6px; }
 .pswap-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
 .fact-file { display: block; font-size: 12px; color: var(--text-soft); word-break: break-all; margin-top: 2px; }
+.kf-slots { display: flex; flex-direction: column; gap: 8px; }
+.kf-slot { display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--line-strong); border-radius: 12px; }
+.kf-slot.on { border-color: var(--accent, #e0a24a); }
+.kf-pic { width: 96px; height: 60px; border-radius: 8px; border: 1px dashed var(--line-strong); background: none; padding: 0; overflow: hidden; cursor: pointer; display: grid; place-items: center; color: var(--text-soft); flex: none; }
+.kf-pic img { width: 100%; height: 100%; object-fit: cover; }
+.kf-info { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.kf-time { font-size: 13px; color: var(--text-soft); }
+.kf-time input { width: 64px; background: var(--panel-2, #1b1b1b); color: var(--text); border: 1px solid var(--line-strong); border-radius: 6px; padding: 3px 6px; font: inherit; }
+.kf-add { align-self: flex-start; }
+.kf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; max-height: 30vh; overflow: auto; }
+.kf-choice { padding: 0; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; background: none; cursor: pointer; aspect-ratio: 1; }
+.kf-choice img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.kf-thumbs { display: flex; gap: 2px; }
+.kf-thumbs img { width: 34px; height: 34px; object-fit: cover; border-radius: 6px; }
 .lib-dims { margin: -6px 0 0; font-size: 13px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
 .lib-dims:empty { display: none; }
 .lib-preview { flex: 1; min-width: 0; background: #17181b; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
@@ -1034,6 +1048,21 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
       <span class="hint">Leave the prompt box empty and Vision writes the author's prompt for these people, with MOSS-Image's text model describing each picture. If you write your own prompt, it's used instead, and the extra instructions are left out.</span>
     </div>
     <div class="lm-foot"><span class="lm-hint">On the chip: Character Swap keeps the scene and swaps just these people; TARA or v1.0 transfer the motion.</span><button class="btn primary" data-act="peopleDone">Done</button></div>
+  </div>
+</div>
+<div class="lm-scrim" id="kfModal" hidden>
+  <div class="lm rm" role="dialog" aria-modal="true" aria-labelledby="kfTitle">
+    <div class="lm-head">
+      <div><h2 id="kfTitle">Keyframes</h2><div class="lm-count">Pictures the video starts on, passes through and ends on. H3 makes the motion between them, from your prompt.</div></div>
+      <button class="lm-close" data-act="kfDone" aria-label="Close">×</button>
+    </div>
+    <div class="rm-body">
+      <div class="kf-slots" id="kfSlots"></div>
+      <div id="kfGrid"></div>
+      <span class="hint bad-hint" id="kfWarn" hidden></span>
+      <span class="hint">Any one is enough: just a first frame (the video starts there), just a last frame (it builds up to it), or both with up to 4 middle frames between, at least 0.5 s apart. Pictures are cropped to the video's shape, so use the same shape. Describe in the prompt what happens between them. Runs on MiniMax H3, Turbo or HyperFlow (their image-to-video model).</span>
+    </div>
+    <div class="lm-foot"><span class="lm-hint">Pictures from the same scene and light work best; very different ones turn into a morph.</span><button class="btn primary" data-act="kfDone">Done</button></div>
   </div>
 </div>
 <div class="lm-scrim" id="pswapModal" hidden>

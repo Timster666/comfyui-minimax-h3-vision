@@ -745,6 +745,48 @@ class _Preview(BaseException):
         self.graph = graph
 
 
+KEYFRAMES_MIDDLE = 4      # middle frames at most
+KEYFRAME_GAP = 0.5        # seconds kept between keyframes, and from the first and last frame
+
+
+def keyframe_ids(keyframes):
+    return [i for i in [keyframes.get("first")] + [m["id"] for m in keyframes.get("middle") or []]
+            + [keyframes.get("last")] if i]
+
+
+def clean_keyframes(raw, images, seconds):
+    """{first, last, middle: [{id, t}]} as a render takes them: Add image pictures (not videos), middle frames in
+    time order, at least KEYFRAME_GAP seconds apart and from both ends. HTTPBadRequest when they can't be."""
+    if not isinstance(raw, dict):
+        raise web.HTTPBadRequest(text="Keyframes look wrong.")
+    stills = {i["id"]: i for i in images if i.get("kind") != "video"}
+    out = {}
+    for key in ("first", "last"):
+        if raw.get(key):
+            if raw[key] not in stills:
+                raise web.HTTPBadRequest(text="The %s frame's picture isn't in Add image any more." % key)
+            out[key] = raw[key]
+    middle = []
+    for row in (raw.get("middle") or [])[:KEYFRAMES_MIDDLE]:
+        try:
+            t = round(float(row["t"]), 2)
+        except (KeyError, TypeError, ValueError):
+            raise web.HTTPBadRequest(text="A middle frame needs a time.")
+        if row.get("id") not in stills:
+            raise web.HTTPBadRequest(text="A middle frame's picture isn't in Add image any more.")
+        middle.append({"id": row["id"], "t": t})
+    middle.sort(key=lambda m: m["t"])
+    times = [0.0] + [m["t"] for m in middle] + [float(seconds)]
+    if any(b - a < KEYFRAME_GAP - 1e-6 for a, b in zip(times, times[1:])):
+        raise web.HTTPBadRequest(text="Keep middle frames at least %.1f s apart, and %.1f s from the start and the end of "
+                                      "the video (it's %g s long)." % (KEYFRAME_GAP, KEYFRAME_GAP, float(seconds)))
+    if middle:
+        out["middle"] = middle
+    if not out:
+        raise web.HTTPBadRequest(text="Pick at least one keyframe.")
+    return out
+
+
 def model_file(graph):
     """The file name of the model a render loads (its UNETLoader "1"): shows whether H3 used its fl2va or ref2va model."""
     node = graph.get("1") or {}
@@ -1021,6 +1063,14 @@ async def generate(request):
         # The pictures it uses, so a project export finds them even after a rename.
         clip["refs"] = ([dict(p) for p in pictures] if pictures is not None
                         else [{"id": i["id"], "name": i["name"]} for i in edit_project.refs_of(clip, images)])
+        if body.get("keyframes"):
+            clip["keyframes"] = clean_keyframes(body["keyframes"], images, clip["len"])
+            if clip.get("pictures") or clip.get("refmods") or body.get("motion"):
+                raise web.HTTPBadRequest(text="Keyframes can't be mixed with pictures in the prompt bar, RefMods or Motion from: "
+                                              "those need H3's reference model, keyframes its image-to-video model.")
+            clip.pop("pictures", None)
+            clip["refs"] = [{"id": i, "name": next((x["name"] for x in images if x["id"] == i), "")}
+                            for i in keyframe_ids(clip["keyframes"])]
         motion = None
         if body.get("motion"):
             # Motion from a video: Motion Transfer v1.0, the video giving the motion, timing, camera and sound.
