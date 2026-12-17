@@ -791,7 +791,16 @@ def model_file(graph):
     """The file name of the model a render loads (its UNETLoader "1"): shows whether H3 used its fl2va or ref2va model."""
     node = graph.get("1") or {}
     name = (node.get("inputs") or {}).get("unet_name")
-    return os.path.basename(str(name).replace("\\", "/")) if node.get("class_type") == "UNETLoader" and name else None
+    return os.path.basename(str(name).replace("\\", "/")) if node.get("class_type") in ("UNETLoader", "MMVisionHyperFlowLoader") and name else None
+
+
+def builtin_lora(graph):
+    """The LoRA a family always samples with (such as Turbo's), as {name, strength}, or None."""
+    node = graph.get("94") or {}
+    inputs = node.get("inputs") or {}
+    if node.get("class_type") != "MMVisionLora" or not inputs.get("lora_name"):
+        return None
+    return {"name": os.path.basename(str(inputs["lora_name"]).replace("\\", "/")), "strength": inputs.get("strength", 1.0)}
 
 
 async def queue(graph, extra, client_id=None):
@@ -1137,6 +1146,7 @@ async def generate(request):
             size = clip.get("refine") or clip
             clip["fps"] = enhance.apply(graph, clip["enhance"], short=min(size.get("width") or 0, size.get("height") or 0))
         clip["unet"] = model_file(graph)
+        clip["builtinLora"] = builtin_lora(graph)
         clip["prompt_id"] = await queue(graph, clip_info.extra_data(clip), body.get("client_id"))
     except h3_graph.Missing as error:
         raise web.HTTPBadRequest(text=str(error))
@@ -1863,6 +1873,7 @@ async def faces(request):
                                   face_refine.has_audio(path), face="%s/images/%s" % (ROOT, face["file"]) if face else None,
                                   strength=strength, name=clip_info.file_stem(clip) + "_faces")
         clip["unet"] = model_file(graph)
+        clip["builtinLora"] = builtin_lora(graph)
         clip["prompt_id"] = await queue(graph, clip_info.extra_data(clip), body.get("client_id"))
     except (h3_graph.Missing, ValueError) as error:
         raise web.HTTPBadRequest(text=str(error))
@@ -1920,6 +1931,7 @@ async def enhance_route(request):
                               clip_info.file_stem(clip) + "_enhanced", face_refine.has_audio(path) and not source.get("silent"), fps,
                               short)
         clip["unet"] = model_file(graph)
+        clip["builtinLora"] = builtin_lora(graph)
         clip["prompt_id"] = await queue(graph, clip_info.extra_data(clip), body.get("client_id"))
     except Exception as error:
         LOG.exception("MiniMax H3 Vision couldn't queue Enhance")
