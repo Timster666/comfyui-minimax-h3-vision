@@ -275,6 +275,16 @@ def recover(data):
     """After ComfyUI started: its queue is empty, so Vision's renders that were in it wait, held, to go back in; one
     whose job wasn't kept can't, and fails."""
     for clip in data["clips"]:
+        if clip.get("status") == "rendering" and clip.get("prompt_id"):
+            # It was rendering when ComfyUI went down on its own (Restart ComfyUI holds it first, as queued). Held,
+            # it would go back in first on the next render and take ComfyUI down again, every time: it fails instead.
+            clip["status"] = "failed"
+            clip["error"] = ("ComfyUI stopped while this was rendering: most often it ran out of memory loading the "
+                             "models (or it was restarted outside Vision). Render it again, or smaller, shorter or with "
+                             "fewer extras (Refine pass, Enhance).")
+            clip.pop("preview", None)
+            forget_job(clip["id"])
+            continue
         if clip.get("status") in ("queued", "rendering") and (clip.get("prompt_id") or held(clip)):
             if read_job(clip["id"]):
                 clip.update(status="queued", prompt_id=None, step=0)
