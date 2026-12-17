@@ -281,6 +281,12 @@ function tookText(seconds) {
 }
 const snapFrames = (seconds) => 5 + 17 * Math.max(1, Math.round((seconds * OPT.length.fps - 5) / 17));
 const isBusy = (c) => c.status === "queued" || c.status === "rendering";
+// The LoRAs row: the clip's own LoRAs, and the one its model always runs with (Turbo's), marked as such.
+const lorasFact = (c) => {
+  const rows = (c.loras || []).map((l) => esc(loraText(l)));
+  if (c.builtinLora) rows.unshift(`${esc(loraText(c.builtinLora))} <span class="label">built into ${esc(c.model || "the model")}</span>`);
+  return `<dt>LoRAs</dt><dd>${rows.length ? rows.join("<br>") : '<span class="label">None</span>'}</dd>`;
+};
 const loraText = (l) => l.name.replace(/\\/g, "/").split("/").pop().replace(/\.[^.]+$/, "") + " · " + Number(l.strength).toFixed(2);
 const attach = (id) => { if (!state.attached.includes(id)) state.attached.push(id); };
 // The Video tab's references: pictures and videos share the prompt bar, and each kind is counted on its own, so the
@@ -2714,6 +2720,7 @@ function renderClipSide(c) {
     <dl class="facts">
       <dt>Model</dt><dd>${esc(c.model)}</dd>
       ${c.unet ? `<dt>Model file</dt><dd>${/fl2va|t2va/i.test(c.unet) ? "Text / first-frame (fl2va)" : /ref2va/i.test(c.unet) ? "Reference (ref2va)" : "Reference model"}<span class="fact-file" title="${esc(c.unet)}">${esc(c.unet.replace(/\.safetensors$/, ""))}</span></dd>` : ""}
+      ${lorasFact(c)}
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Resolution</dt><dd>${mpText(c.res)} (${c.width}×${c.height})</dd>
       <dt>Aspect</dt><dd>${c.aspect}</dd>
@@ -2722,7 +2729,6 @@ function renderClipSide(c) {
       <dt>Refine</dt><dd>${c.refine.size}p (${c.refine.width}×${c.refine.height}), strength ${Number(c.refine.strength).toFixed(2)}, ${c.refine.steps} steps</dd>` : ""}${c.enhance ? `
       <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
-      <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
       ${samplingFacts(c)}
     </dl>
     ${c.imported ? `<p class="hint imported">Imported from ${esc(c.imported)}${c.found === "graph" ? ". Settings worked out from its ComfyUI workflow" : ""}.</p>` : ""}
@@ -2762,6 +2768,7 @@ function renderImageSide(c) {
     ${c.edit ? editedFrom(c) : ""}
     <dl class="facts">
       <dt>Model</dt><dd>${esc(c.model)}${c.edit ? " · Edit" : ""}</dd>
+      ${lorasFact(c)}
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Guidance</dt><dd>${Number(c.cfg).toFixed(1)}</dd>
       <dt>Resolution</dt><dd>${mpText(c.res)} (${c.width}×${c.height})</dd>
@@ -2770,7 +2777,6 @@ function renderImageSide(c) {
       <dt>Refine</dt><dd>${c.refine.size}p (${c.refine.width}×${c.refine.height}), strength ${Number(c.refine.strength).toFixed(2)}, ${c.refine.steps} steps</dd>` : ""}${c.enhance ? `
       <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
-      <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
       ${samplingFacts(c)}
       <dt>Negative</dt><dd>${c.negative != null ? (c.negative ? esc(c.negative) : '<span class="label">None</span>') : esc(negativeDefault(c.model)) || '<span class="label">None</span>'}</dd>
     </dl>
@@ -2825,6 +2831,7 @@ function renderKleinSide(c) {
     <dl class="facts">
       <dt>Model</dt><dd>${esc(c.model)}${swap ? " + " + esc(((OPT.klein.swapLoras || []).find((x) => x.file === c.bfs) || {}).name || "BFS head swap") : ""}</dd>
       ${swap ? `<dt>Head</dt><dd>${c.mask ? "Only the head changed" + (c.sampler === "lanpaint" ? " · LanPaint" : "") : "Whole picture"}${c.refine ? " · Refine face " + Math.round(c.refineStrength * 100) + "%" : ""}</dd>` : ""}
+      ${lorasFact(c)}
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Guidance</dt><dd>${Number(c.cfg).toFixed(1)}</dd>
       <dt>Size</dt><dd>${c.size && c.size !== "match" ? esc(c.size) : swap ? "Match the body" : "Match image 1"} · ${c.width}×${c.height} (${mpText(c.res)})</dd>
@@ -2832,7 +2839,6 @@ function renderKleinSide(c) {
       <dt>Refine</dt><dd>${c.refine.size}p (${c.refine.width}×${c.refine.height}), strength ${Number(c.refine.strength).toFixed(2)}, ${c.refine.steps} steps</dd>` : ""}${c.enhance ? `
       <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
-      <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
     </dl>
     ${c.imported ? `<p class="hint imported">Imported from ${esc(c.imported)}${c.found === "graph" ? ". Settings worked out from its ComfyUI workflow" : ""}.</p>` : ""}
     <div class="actions">
@@ -2880,13 +2886,13 @@ function renderPrunaSide(c) {
       <dt>Model</dt><dd>${esc(c.model)}</dd>
       <dt>Kind</dt><dd>${sheet ? "Character sheet" : list.some(Boolean) ? "Edit of picture 1" : "From the prompt"}</dd>
       <dt>Enhance</dt><dd>${c.enhance ? "On" : "Off"}</dd>
+      ${lorasFact(c)}
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Size</dt><dd>${sheet ? "Sheet" : c.size && c.size !== "match" ? esc(c.size) : list[0] ? "Match picture 1" : "1:1"} · ${c.width}×${c.height} (${mpText(c.res)})</dd>
       <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.refine ? `
       <dt>Refine</dt><dd>${c.refine.size}p (${c.refine.width}×${c.refine.height}), strength ${Number(c.refine.strength).toFixed(2)}, ${c.refine.steps} steps</dd>` : ""}${c.enhance ? `
       <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
-      <dt>LoRAs</dt><dd>${c.loras.length ? c.loras.map((l) => esc(loraText(l))).join("<br>") : '<span class="label">None</span>'}</dd>
     </dl>
     ${c.imported ? `<p class="hint imported">Imported from ${esc(c.imported)}.</p>` : ""}
     <div class="actions">
