@@ -377,6 +377,7 @@ const ICON = {
   upload: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>',
   download: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></svg>',
   trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  compare: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 3v18"/></svg>',
   swap: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4"/><path d="M3 8h13a5 5 0 0 1 0 10h-2"/><path d="m17 20 4-4-4-4"/></svg>',
   face: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01M8.5 15a5 5 0 0 0 7 0"/></svg>',
   reuse: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg>',
@@ -572,8 +573,114 @@ function renderFilters() {
     + `<label class="chip import" title="Bring in a video or image made earlier. Its prompt and settings are read from the file. A .zip from Export .zip brings its reference images too. You can also drop files on the page.">${ICON.upload}Import
         <input type="file" accept="video/*,image/png,image/jpeg,image/webp,.zip,application/zip" multiple data-change="importFiles"></label>`
     + `<button class="chip delete-chip" data-act="deletePicked" ${n ? "" : "disabled"} title="${n ? `Delete the ${n} ticked ${what}` : "Tick videos or images to delete them: the box on each, or ⌘-click (Ctrl-click) and Shift-click"}">${ICON.trash}Delete${n ? " " + n : ""}</button>`
+    + `<button class="chip delete-chip compare-chip" data-act="openCompare" ${cmpPair() ? "" : "disabled"} title="${cmpPair() ? "Compare the two ticked side by side, with a slider" : "Tick two finished videos or images to compare them"}">${ICON.compare}Compare</button>`
     + (n ? `<button class="link clear-pick" data-act="clearPicked">Clear selection</button>` : "");
 }
+
+// Compare: two ticked clips on top of each other, a slider showing the left one on its left and the right one on
+// its right. Videos play together, looping, the right one kept in step with the left.
+const cmpPair = () => {
+  const ids = pickedHere();
+  if (ids.length !== 2) return null;
+  const pair = ids.map(clipById);
+  return pair.every((c) => c && c.status === "done" && c.file) ? pair : null;
+};
+const CMP = { pair: null, raf: 0, sound: 0, at: 50 };
+function cmpLabel(c) {
+  return `${esc(c.model || "")}${c.steps ? " · " + c.steps + " steps" : ""}${c.seed != null ? " · seed " + c.seed : ""}`;
+}
+function openCompare() {
+  const pair = cmpPair();
+  if (!pair) return;
+  // Oldest on the left.
+  pair.sort((x, y) => (x.created || 0) - (y.created || 0));
+  CMP.pair = pair;
+  CMP.at = 50;
+  const media = (c, i) => kindOf(c) === "image"
+    ? `<img class="cmp-media" id="cmp${i}" src="${clipUrl(c)}" alt="" draggable="false">`
+    : `<video class="cmp-media" id="cmp${i}" src="${clipUrl(c)}" loop playsinline preload="auto" ${CMP.sound === i + 1 ? "" : "muted"}></video>`;
+  const videos = pair.some((c) => kindOf(c) !== "image");
+  $("cmpView").innerHTML = `
+    <div class="cmp-top">
+      <span class="cmp-name"><b>Left</b> ${cmpLabel(pair[0])}</span>
+      <span class="cmp-tools">${videos ? `
+        <button class="btn" data-act="cmpPlay" id="cmpPlayBtn">${ICON.pause}Pause</button>
+        <span class="cmp-sound">Sound <button class="chip ${CMP.sound === 0 ? "on" : ""}" data-act="cmpSound" data-id="0">Off</button><button class="chip ${CMP.sound === 1 ? "on" : ""}" data-act="cmpSound" data-id="1">Left</button><button class="chip ${CMP.sound === 2 ? "on" : ""}" data-act="cmpSound" data-id="2">Right</button></span>` : ""}
+        <button class="lm-close" data-act="closeCompare" aria-label="Close">×</button></span>
+      <span class="cmp-name right"><b>Right</b> ${cmpLabel(pair[1])}</span>
+    </div>
+    <div class="cmp-stage" id="cmpStage">
+      ${media(pair[0], 0)}
+      <div class="cmp-right" id="cmpRight">${media(pair[1], 1)}</div>
+      <div class="cmp-line" id="cmpLine"><span class="cmp-knob">⟷</span></div>
+    </div>
+    ${videos ? `<input type="range" class="cmp-seek" id="cmpSeek" min="0" max="1000" value="0" aria-label="Position">` : ""}
+    <p class="hint">Drag the line (or use ← →) to wipe between them${videos ? " · Space plays and pauses · drag the bar below to scrub" : ""} · Esc closes</p>`;
+  $("cmpView").hidden = false;
+  cmpFit();
+  cmpSet(CMP.at);
+  const stage = $("cmpStage");
+  let drag = false;
+  const move = (e) => { const r = stage.getBoundingClientRect(); cmpSet(((e.clientX - r.left) / r.width) * 100); };
+  stage.addEventListener("pointerdown", (e) => { drag = true; stage.setPointerCapture(e.pointerId); move(e); });
+  stage.addEventListener("pointermove", (e) => { if (drag) move(e); });
+  stage.addEventListener("pointerup", () => { drag = false; });
+  const seek = $("cmpSeek");
+  if (seek) {
+    seek.addEventListener("input", () => {
+      const a = $("cmp0").tagName === "VIDEO" ? $("cmp0") : $("cmp1");
+      if (a.duration) a.currentTime = (seek.value / 1000) * a.duration;
+      cmpSync(true);
+    });
+  }
+  const vids = [$("cmp0"), $("cmp1")].filter((v) => v.tagName === "VIDEO");
+  vids.forEach((v) => { v.play().catch(() => {}); });
+  cancelAnimationFrame(CMP.raf);
+  const tick = () => { cmpSync(false); CMP.raf = requestAnimationFrame(tick); };
+  if (vids.length) CMP.raf = requestAnimationFrame(tick);
+}
+// The stage: the left one's shape, as big as fits under the bar.
+function cmpFit() {
+  const c = CMP.pair && CMP.pair[0], stage = $("cmpStage");
+  if (!c || !stage) return;
+  const ratio = (c.width || 16) / (c.height || 9);
+  const w = Math.min(window.innerWidth - 48, (window.innerHeight - 170) * ratio);
+  stage.style.width = Math.round(w) + "px";
+  stage.style.height = Math.round(w / ratio) + "px";
+}
+window.addEventListener("resize", () => { if (CMP.pair) cmpFit(); });
+function cmpSet(at) {
+  CMP.at = Math.max(0, Math.min(100, at));
+  $("cmpRight").style.clipPath = `inset(0 0 0 ${CMP.at}%)`;
+  $("cmpLine").style.left = CMP.at + "%";
+}
+// The right video follows the left one (when both are videos), wrapping when its length differs.
+function cmpSync(force) {
+  const a = $("cmp0"), b = $("cmp1");
+  if (!a || !b) return;
+  const lead = a.tagName === "VIDEO" ? a : b.tagName === "VIDEO" ? b : null;
+  if (!lead) return;
+  if (a.tagName === "VIDEO" && b.tagName === "VIDEO" && b.duration) {
+    const want = a.currentTime % b.duration;
+    if (force || Math.abs(b.currentTime - want) > 0.08) b.currentTime = want;
+    if (a.paused !== b.paused) a.paused ? b.pause() : b.play().catch(() => {});
+  }
+  const seek = $("cmpSeek");
+  if (seek && lead.duration && document.activeElement !== seek) seek.value = Math.round((lead.currentTime / lead.duration) * 1000);
+}
+function closeCompare() {
+  cancelAnimationFrame(CMP.raf);
+  $("cmpView").querySelectorAll("video").forEach((v) => v.pause());
+  $("cmpView").hidden = true;
+  $("cmpView").innerHTML = "";
+  CMP.pair = null;
+}
+document.addEventListener("keydown", (e) => {
+  if ($("cmpView").hidden) return;
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeCompare(); }
+  else if (e.key === " ") { e.preventDefault(); e.stopPropagation(); ACT.cmpPlay(); }
+  else if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); cmpSet(CMP.at + (e.key === "ArrowLeft" ? -5 : 5)); }
+}, true);
 
 const held = () => state.clips.filter((c) => c.status === "queued" && !c.prompt_id).length;
 
@@ -3955,6 +4062,20 @@ const ACT = {
   // The grid's selection: the box on a tile, ⌘/Ctrl-click to add or take out one, Shift-click for a range.
   pick: (id, el, e) => pickClip(id, e),
   clearPicked: () => { state.picked.clear(); state.lastPicked = null; render(); },
+  openCompare: () => openCompare(),
+  closeCompare: () => closeCompare(),
+  cmpPlay: () => {
+    const vids = [$("cmp0"), $("cmp1")].filter((v) => v && v.tagName === "VIDEO");
+    if (!vids.length) return;
+    const play = vids[0].paused;
+    vids.forEach((v) => (play ? v.play().catch(() => {}) : v.pause()));
+    $("cmpPlayBtn").innerHTML = play ? ICON.pause + "Pause" : ICON.play + "Play";
+  },
+  cmpSound: (id) => {
+    CMP.sound = Number(id);
+    [$("cmp0"), $("cmp1")].forEach((v, i) => { if (v && v.tagName === "VIDEO") v.muted = CMP.sound !== i + 1; });
+    $("cmpView").querySelectorAll("[data-act=cmpSound]").forEach((b) => b.classList.toggle("on", Number(b.dataset.id) === CMP.sound));
+  },
   deletePicked: async () => {
     const ids = pickedHere();
     if (!ids.length) return;
