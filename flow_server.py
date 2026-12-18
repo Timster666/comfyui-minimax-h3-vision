@@ -29,7 +29,7 @@ import uuid
 
 from aiohttp import web
 
-from . import clip_info, comfy_link, edit_media, edit_project, enhance, refine, face_refine, gdrive, swap, refmod_bridge, h3_graph, klein_bridge, lora_in, model_store, moss_bridge, ph3_bridge
+from . import clip_info, comfy_link, edit_media, edit_project, enhance, refine, two_stage, face_refine, gdrive, swap, refmod_bridge, h3_graph, klein_bridge, lora_in, model_store, moss_bridge, ph3_bridge
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP_DIR = os.path.join(HERE, "app")
@@ -1074,6 +1074,13 @@ async def generate(request):
             clip["silent"] = True
         if refine.clean(s.get("refine")):
             clip["refine"] = refine.clean(s.get("refine"))
+        try:
+            staged = two_stage.clean(s.get("twoStage"), steps, models)
+        except ValueError as error:
+            raise web.HTTPBadRequest(text=str(error))
+        if staged:
+            clip["twoStage"] = staged
+            clip.pop("refine", None)   # Two-stage already finishes at the bigger size
         if (body.get("enhance") or {}).get("on"):
             try:
                 clip["enhance"] = enhance.clean(body["enhance"])
@@ -1129,6 +1136,7 @@ async def generate(request):
                                     "described": bool(people and not prompt and swap.describer()), "dmd": dmd}})
             clip.pop("refmods", None)
             clip.pop("refine", None)   # Motion renders on its own graph
+            clip.pop("twoStage", None)
 
     try:
         if motion:
@@ -1146,6 +1154,13 @@ async def generate(request):
         if clip.get("silent"):
             # Saved without sound: H3 still makes its audio with the picture, it just isn't kept.
             graph["18"]["inputs"].pop("audio", None)
+        if clip.get("twoStage"):
+            ran = two_stage.apply(graph, clip, clip["twoStage"], images)
+            if ran:
+                clip["twoStage"] = ran
+                clip["steps"] = ran["steps"]
+            else:
+                clip.pop("twoStage")
         if clip.get("refine"):
             ran = refine.apply(graph, clip, clip["refine"])
             if ran:
@@ -1153,7 +1168,7 @@ async def generate(request):
             else:
                 clip.pop("refine")
         if clip.get("enhance"):
-            size = clip.get("refine") or clip
+            size = clip.get("twoStage") or clip.get("refine") or clip
             clip["fps"] = enhance.apply(graph, clip["enhance"], short=min(size.get("width") or 0, size.get("height") or 0))
         clip["unet"] = model_file(graph)
         clip["builtinLora"] = builtin_lora(graph)

@@ -84,6 +84,10 @@ state: leave it alone; `PUT /mmflow/api/ui` is Vision's) and `edit` (its editor)
     "vae": "", "audio_vae": "",  // optional: a MiniMax H3 VAE file from options.vaes.video / .audio ("" = the standard)
     "refine": { "size": 1080, "strength": 0.3 },  // optional Refine pass: a second, light H3 pass at 1080 or 1440
                                  // (the shorter side; 0 = off); strength 0.15-0.7, default from GET refine.
+    "twoStage": { "size": 1440, "model": "h3", "switch": 3 },  // optional Two-stage: the model above lays the video
+                                 // out at "res" for the first `switch` steps, then `model` (a video model id, or ""
+                                 // for the same one) runs the rest of the schedule at 1080 or 1440 (shorter side;
+                                 // 0 = off). switch is 1 to steps-1. Replaces "refine" when both are sent.
                                  // Skipped when the render is already that big, and with motion
     "sampler": null, "scheduler": null            // optional; null is the model's own
   }
@@ -130,6 +134,9 @@ A clip record (the fields you'll use):
   "builtinLora": {"name": "minimax_h3_turbo_v4_step600_ema.safetensors", "strength": 1.0},  // the LoRA the model
                                  // always runs with (Turbo's), or null; the clip's own LoRAs are in "loras"
   "refine": { "size": 1080, "strength": 0.3, "steps": 3, "width": 1888, "height": 1088, "upscaler": "…" | null }
+  "twoStage": { "size": 1440, "model": "h3", "switch": 3, "steps": 8, "width": 2560, "height": 1440, "upscaler": "…" | null }
+                                 // width/height: the finished size (the clip's own are the first stage's); steps: the
+                                 // whole schedule (HyperFlow's 4/6/8 grid when either stage is HyperFlow)
               // when it had a Refine pass: the size it came out. While it runs, the second pass reports progress
               // on node "158" (after the first pass's "15")
 }

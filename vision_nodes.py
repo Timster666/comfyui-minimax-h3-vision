@@ -494,6 +494,49 @@ class RefineLatent(io.ComfyNode):
         return io.NodeOutput(out)
 
 
+class StageSwitch(io.ComfyNode):
+    """The middle of a Two-stage render: the first stage's denoised picture drawn up to the finishing size (by the
+    trained H3 latent upscaler when there is one, else bicubic per frame) and noised again to where the schedule is,
+    with the first stage's sound carried on as it is (still noisy). Handed over the way ComfyUI hands a latent between
+    split samplers: divided by (1 - sigma), so the next sampler, with its noise off, starts exactly there."""
+
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="MMVisionStageSwitch",
+            display_name="Vision Stage Switch",
+            category=CATEGORY,
+            description="Upscale the denoised picture of a MiniMax H3 AV latent at a split step and noise it again for the rest of the schedule.",
+            inputs=[io.Latent.Input("noisy", tooltip="The first stage's output (noise left in)."),
+                    io.Latent.Input("denoised", tooltip="The first stage's denoised output."),
+                    io.Sigmas.Input("sigmas", tooltip="The rest of the schedule: its first value is where the finish starts."),
+                    io.Int.Input("width", default=1920, min=32, max=8192, step=32),
+                    io.Int.Input("height", default=1088, min=32, max=8192, step=32),
+                    io.Int.Input("seed", default=0, min=0, max=0xffffffffffffffff),
+                    io.LatentUpscaleModel.Input("upscale_model", optional=True)],
+            outputs=[io.Latent.Output()],
+        )
+
+    @classmethod
+    def execute(cls, noisy, denoised, sigmas, width, height, seed, upscale_model=None) -> io.NodeOutput:
+        import comfy.nested_tensor
+        clean = denoised["samples"]
+        rough = noisy["samples"]
+        if not getattr(clean, "is_nested", False) or not getattr(rough, "is_nested", False):
+            raise ValueError("Two-stage needs MiniMax H3's latent with its sound (a video and audio pair).")
+        up = RefineLatent.execute({"samples": clean}, width, height, upscale_model).args[0]["samples"]
+        video = up.unbind()[0]
+        audio = rough.unbind()[1]
+        sigma = float(sigmas[0])
+        generator = torch.Generator(device="cpu").manual_seed(int(seed) + 1)
+        noise = torch.randn(video.shape, generator=generator, dtype=torch.float32).to(device=video.device, dtype=video.dtype)
+        # Flow matching: x = sigma * noise + (1 - sigma) * x0, handed over as x / (1 - sigma).
+        video = video + noise * (sigma / max(1e-4, 1.0 - sigma))
+        out = {k: v for k, v in noisy.items() if k not in ("samples", "noise_mask")}
+        out["samples"] = comfy.nested_tensor.NestedTensor((video, audio))
+        return io.NodeOutput(out)
+
+
 H3FaceTransform = io.Custom("H3FACEXFORM")
 
 
@@ -580,10 +623,11 @@ NODE_CLASS_MAPPINGS = {"MMVisionLoadStill": LoadStill, "MMVisionLoadVideo": Load
                        "MMVisionHyperFlowSigmas": HyperFlowSigmas, "MMVisionLivePreview": LivePreview,
                        "MMVisionLoadMask": LoadMask, "MMVisionCropToMask": CropToMask, "MMVisionPasteCrop": PasteCrop,
                        "MMVisionRefineLatent": RefineLatent, "MMVisionFaceSizeFade": FaceSizeFade,
-                       "MMVisionFaceNoiseMask": FaceNoiseMask}
+                       "MMVisionFaceNoiseMask": FaceNoiseMask, "MMVisionStageSwitch": StageSwitch}
 NODE_DISPLAY_NAME_MAPPINGS = {"MMVisionLoadStill": "Vision Load Still", "MMVisionLoadVideo": "Vision Load Video", "MMVisionLoadGuide": "Vision Load Guide Video", "MMVisionMarkPeople": "Vision Mark People", "MMVisionLora": "Vision H3 LoRA",
                               "MMVisionHyperFlowLoader": "Vision HyperFlow Loader",
                               "MMVisionHyperFlowSigmas": "Vision HyperFlow Sigmas", "MMVisionLivePreview": "Vision Live Preview",
                               "MMVisionLoadMask": "Vision Load Mask", "MMVisionCropToMask": "Vision Crop To Mask",
                               "MMVisionPasteCrop": "Vision Paste Crop", "MMVisionRefineLatent": "Vision Refine Latent",
-                              "MMVisionFaceSizeFade": "Vision Face Size Fade", "MMVisionFaceNoiseMask": "Vision Face Noise Mask"}
+                              "MMVisionFaceSizeFade": "Vision Face Size Fade", "MMVisionFaceNoiseMask": "Vision Face Noise Mask",
+                              "MMVisionStageSwitch": "Vision Stage Switch"}
