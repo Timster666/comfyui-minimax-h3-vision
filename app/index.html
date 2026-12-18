@@ -435,6 +435,25 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
 #psCheckOut img { display: block; width: 100%; max-height: 40vh; object-fit: contain; border-radius: 8px; margin-bottom: 6px; }
 .pswap-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
 .fact-file { display: block; font-size: 12px; color: var(--text-soft); word-break: break-all; margin-top: 2px; }
+.compare-chip:not(:disabled) { color: var(--text); border-color: var(--line-strong); }
+.compare-chip:not(:disabled):hover { background: rgba(255,255,255,.06); }
+.cmp-view { position: fixed; inset: 0; z-index: 200; background: rgba(8,8,10,.96); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px 24px; }
+.cmp-view[hidden] { display: none; }
+.cmp-top { width: 100%; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; color: var(--text); font-size: 14px; }
+.cmp-name { color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp-name b { color: var(--text); margin-right: 6px; }
+.cmp-name.right { text-align: right; }
+.cmp-tools { display: flex; align-items: center; gap: 12px; }
+.cmp-tools .btn { display: inline-flex; align-items: center; gap: 6px; }
+.cmp-sound { display: inline-flex; align-items: center; gap: 4px; color: var(--text-soft); font-size: 13px; }
+.cmp-sound .chip.on { color: var(--text); border-color: var(--line-strong); background: rgba(255,255,255,.08); }
+.cmp-tools .lm-close { position: static; }
+.cmp-stage { position: relative; flex: none; border-radius: 10px; overflow: hidden; background: #000; cursor: ew-resize; user-select: none; touch-action: none; }
+.cmp-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.cmp-right { position: absolute; inset: 0; }
+.cmp-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 6px rgba(0,0,0,.6); pointer-events: none; }
+.cmp-knob { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 34px; height: 34px; border-radius: 50%; background: #fff; color: #111; display: grid; place-items: center; font-size: 16px; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+.cmp-seek { width: min(900px, 100%); }
 .kf-slots { display: flex; flex-direction: column; gap: 8px; }
 .kf-slot { display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--line-strong); border-radius: 12px; }
 .kf-slot.on { border-color: var(--accent, #e0a24a); }
@@ -1050,6 +1069,7 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
     <div class="lm-foot"><span class="lm-hint">On the chip: Character Swap keeps the scene and swaps just these people; TARA or v1.0 transfer the motion.</span><button class="btn primary" data-act="peopleDone">Done</button></div>
   </div>
 </div>
+<div class="cmp-view" id="cmpView" hidden role="dialog" aria-modal="true" aria-label="Compare"></div>
 <div class="lm-scrim" id="kfModal" hidden>
   <div class="lm rm" role="dialog" aria-modal="true" aria-labelledby="kfTitle">
     <div class="lm-head">
