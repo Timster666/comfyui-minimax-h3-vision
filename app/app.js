@@ -2703,7 +2703,7 @@ function twoStageField(s) {
   if (state.motion && motionSource(state.motion)) return "";
   const t = twoOf(s), short = Math.min(...videoDims(s.aspect, s.res)), n = Number(s.steps) || 2;
   const at = Math.max(1, Math.min(n - 1, t.switch)), here = modelOf(s.model)?.name || s.model;
-  return `<div class="field">
+  return `<div class="field" id="twoField">
       <span class="label">Two-stage</span>
       <div class="en-choices">${[[0, "Off"], [1080, "1080p"], [1440, "1440p"]].map(([v, label]) => {
         const small = v > 0 && short >= v;
@@ -4685,6 +4685,9 @@ const INPUT = {
     $("stepsVal").textContent = stepsText(s.steps, rec);
     $("stepsVal").classList.toggle("rec", s.steps === rec);
     $("recBtn").style.visibility = s.steps === rec ? "hidden" : "visible";
+    // Two-stage's switch counts these steps.
+    const two = $("twoField");
+    if (two) two.outerHTML = twoStageField(s);
     $("pill").textContent = summary();
     saveUi();
   },
