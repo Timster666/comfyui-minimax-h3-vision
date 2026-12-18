@@ -370,16 +370,15 @@ def build_graph(clip, images, files=None, name=None):
 
     # Keyframes (first, last and middle frames) are the fl2va model's: pictures as references aren't, so a render
     # with keyframes goes to fl2va and its pictures are the frames, not references.
+    # A model with only a ref2va file (Singularity, DaSiWa, 10Eros…) gets the keyframes on that file, the same way:
+    # experimental, for merges that took in H3's fl2va too (Singularity says it did).
     keyframes = clip.get("keyframes")
     if keyframes:
-        if not unet_text:
-            raise Missing("Keyframes need a model with an image-to-video (fl2va) file: MiniMax H3, MiniMax H3 Turbo "
-                          "or HyperFlow H3 Flash.")
         cast, videos = [], []
     # A family's fl2va model takes a prompt alone. Anything with pictures, or with RefMods (references too, which
     # only the ref2va model reads), goes to its ref2va model.
-    unet = unet_ref if (cast or videos or clip.get("refmods") or not unet_text) and not keyframes else unet_text
-    text_only = unet == unet_text and not cast and not videos
+    unet = unet_ref if (cast or videos or clip.get("refmods") or not unet_text) and not (keyframes and unet_text) else unet_text
+    text_only = (unet == unet_text and not cast and not videos) or bool(keyframes)
     if (cast or videos) and verbatim:
         prompt = clip["prompt"].strip()
     elif cast:
