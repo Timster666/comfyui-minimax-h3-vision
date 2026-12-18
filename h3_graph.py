@@ -59,6 +59,18 @@ PROFILES = {
         "steps": 6,
         "sampler": "euler",
     },
+    # Video Rebirth's HyperFlow 8-step LoRA on MiniMax H3's own models, in drbaph's ComfyUI conversion for the
+    # pruned base. Upstream it also feeds each step's endpoint to a second time embedder, which a plain LoRA can't:
+    # close to, not the same as, Video Rebirth's own loader. Its card: 8 steps, euler with normal, strength 1.
+    "h3_hyperflow8": {
+        "title": "MiniMax H3 HyperFlow 8-step",
+        "unet": ["minimax_h3_ref2va_pruned_int8_convrot.safetensors"],
+        "unet_text": ["minimax_h3_fl2va_pruned_int8_convrot.safetensors"],
+        "lora": ["minimax_h3_hyperflow_8step_v1.0_comfyui_pruned_bf16.safetensors", 1.0],
+        "steps": 8,
+        "sampler": "euler",
+        "scheduler": "normal",
+    },
     "h3": {
         "title": "MiniMax H3",
         "unet": ["minimax_h3_ref2va_pruned_int8_convrot.safetensors"],
