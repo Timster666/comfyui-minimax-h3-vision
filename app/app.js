@@ -451,7 +451,7 @@ function summary() {
       n + (n === 1 ? " LoRA" : " LoRAs"), ...(s.sound === false ? ["No sound"] : []), ...(state.enhance.on ? ["Enhance"] : [])].join(" · ");
   return [model, s.steps + " steps", ...(isImage() ? ["Guidance " + s.cfg] : []), mpText(s.res), s.aspect, ...(isImage() ? [] : [s.len + " s"]),
     s.seedMode === "fixed" ? "Seed " + s.seed : "Random seed", n + (n === 1 ? " LoRA" : " LoRAs"),
-    ...(state.tab === "video" && refineOf(s).size ? ["Refine " + refineOf(s).size + "p"] : []), ...(!isImage() && s.sound === false ? ["No sound"] : []),
+    ...(state.tab === "video" && twoOf(s).size ? ["Two-stage → " + twoOf(s).size + "p"] : state.tab === "video" && refineOf(s).size ? ["Refine " + refineOf(s).size + "p"] : []), ...(!isImage() && s.sound === false ? ["No sound"] : []),
     ...(state.tab === "video" && state.enhance.on ? ["Enhance"] : [])].join(" · ");
 }
 
@@ -466,6 +466,8 @@ function progressText(c) {
   }
   if (c.status === "failed") return "Render failed";
   if (!c.step) return c.enhance ? "Enhancing the prompt, loading the model…" : "Loading the model…";
+  if (c.twoStage && c.step <= c.twoStage.switch) return `Laying out · step ${c.step} of ${c.steps}`;
+  if (c.twoStage && c.step < c.steps) return `Finishing at ${c.twoStage.size}p · step ${c.step} of ${c.steps}`;
   if (c.refine && c.step >= c.steps && (c.refineStep || 0) < (c.refine.steps || 0))
     return c.refineStep ? `Refining · step ${c.refineStep} of ${c.refine.steps}` : `Refining to ${c.refine.size}p…`;
   if (c.step >= c.steps) return kindOf(c) === "image" ? "Finishing the image…" : "Finishing the video…";
@@ -2138,7 +2140,7 @@ function renderSettings() {
       </div>
     </div>
 
-    ${state.tab === "video" ? refineField(s) + soundField(s) : ""}
+    ${state.tab === "video" ? twoStageField(s) + refineField(s) + soundField(s) : ""}
     ${lorasField(s)}
     ${state.tab === "video" ? refmodsField(s) : ""}
 
@@ -2673,6 +2675,8 @@ function refineField(s) {
   const st = REF.status || { sizes: { 0: "Off", 1080: "1080p", 1440: "1440p" }, range: [0.15, 0.7], why: null, steps: 3 };
   if (state.motion && motionSource(state.motion)) return `<div class="field"><span class="label">Refine pass</span>
       <span class="hint">Not with Motion from…: it renders on its own graph.</span></div>`;
+  if (twoOf(s).size) return `<div class="field"><span class="label">Refine pass</span>
+      <span class="hint">Off while Two-stage is on: it already finishes at the bigger size.</span></div>`;
   const r = refineOf(s), str = refineStrength(s);
   const short = Math.min(...videoDims(s.aspect, s.res));
   return `<div class="field">
@@ -2685,6 +2689,37 @@ function refineField(s) {
       <input type="range" id="refineStrength" data-change="refineStrength" min="${st.range[0]}" max="${st.range[1]}" step="0.05" value="${str}">` : ""}
       <span class="hint">A second, light H3 pass at the bigger size: real detail from H3 with the same prompt, references and LoRAs, and the same sound. Higher strength adds more but can change small things (hands, mouths). It takes about as long again as the render${r.size === 1440 ? ", and 1440p much longer" : ""}.</span>
       ${r.size && st.why ? `<span class="hint bad-hint">${esc(st.why)}</span>` : ""}
+    </div>`;
+}
+// Two-stage: the render's model lays the video out at its size for the first steps, then a finishing model (the
+// same or another) runs the rest of the schedule at 1080p or 1440p (two_stage.py).
+const twoOf = (s) => ({ size: 0, model: "", switch: 3, ...(s.twoStage || {}) });
+const modelById = (id) => (OPT.models || []).find((m) => m.id === id);
+function twoFact(c) {
+  const t = c.twoStage, fin = modelById(t.model)?.name || t.model;
+  return `${c.width}×${c.height} for ${t.switch} of ${t.steps} steps, then ${esc(fin)} at ${t.width}×${t.height}`;
+}
+function twoStageField(s) {
+  if (state.motion && motionSource(state.motion)) return "";
+  const t = twoOf(s), short = Math.min(...videoDims(s.aspect, s.res)), n = Number(s.steps) || 2;
+  const at = Math.max(1, Math.min(n - 1, t.switch)), here = modelOf(s.model)?.name || s.model;
+  return `<div class="field">
+      <span class="label">Two-stage</span>
+      <div class="en-choices">${[[0, "Off"], [1080, "1080p"], [1440, "1440p"]].map(([v, label]) => {
+        const small = v > 0 && short >= v;
+        return `<label${small ? ' title="The render is already that big"' : ""}><input type="radio" name="twoSize" data-change="twoSize" value="${v}" ${v === t.size ? "checked" : ""} ${small ? "disabled" : ""}>${label}</label>`;
+      }).join("")}</div>
+      ${t.size ? `
+      <label class="label" for="twoModel">Finish with</label>
+      <select class="select" id="twoModel" data-change="twoModel">
+        <option value="" ${!t.model ? "selected" : ""}>The same model (${esc(here)})</option>
+        ${(OPT.models || []).filter((m) => m.name !== s.model).map((m) => `<option value="${esc(m.id)}" ${t.model === m.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}
+      </select>
+      ${n < 2 ? `<span class="hint bad-hint">Two-stage needs at least 2 steps.</span>` : `
+      <div class="field-head"><label class="label" for="twoSwitch">Switch after</label><span class="value" id="twoSwitchVal">${at} of ${n} steps</span></div>
+      <input type="range" id="twoSwitch" min="1" max="${n - 1}" step="1" value="${at}" data-input="twoSwitch" data-change="twoSwitch">`}
+      <span class="hint">${esc(here)} lays the video out at ${sizeText(s.aspect, s.res)} for the first ${at} step${at === 1 ? "" : "s"} (motion, camera, layout), then ${t.model ? esc(modelById(t.model)?.name || t.model) : "it"} draws the other ${n - at} at ${t.size}p, with the prompt and references again: real detail at the big size. Slower than Refine, as most steps run big. Try 0.4–0.6 MP to start and switching after a third of the steps.</span>` : `
+      <span class="hint">Lay the video out at this size, then finish most of the steps at 1080p or 1440p, with the same model or another.</span>`}
     </div>`;
 }
 function soundField(s) {
@@ -2832,7 +2867,8 @@ function renderClipSide(c) {
       <dt>Resolution</dt><dd>${mpText(c.res)} (${c.width}×${c.height})</dd>
       <dt>Aspect</dt><dd>${c.aspect}</dd>
       <dt>Length</dt><dd>${c.len} s · ${snapFrames(c.len)} frames</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.refine ? `
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.twoStage ? `
+      <dt>Two-stage</dt><dd>${twoFact(c)}</dd>` : ""}${c.refine ? `
       <dt>Refine</dt><dd>${c.refine.size}p (${c.refine.width}×${c.refine.height}), strength ${Number(c.refine.strength).toFixed(2)}, ${c.refine.steps} steps</dd>` : ""}${c.enhance ? `
       <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
@@ -2880,7 +2916,8 @@ function renderImageSide(c) {
       <dt>Guidance</dt><dd>${Number(c.cfg).toFixed(1)}</dd>
       <dt>Resolution</dt><dd>${mpText(c.res)} (${c.width}×${c.height})</dd>
       <dt>Aspect</dt><dd>${c.edit ? "The picture's shape" : c.aspect}</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.refine ? `
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.twoStage ? `
+      <dt>Two-stage</dt><dd>${twoFact(c)}</dd>` : ""}${c.refine ? `
       <dt>Refine</dt><dd>${c.refine.size}p (${c.refine.width}×${c.refine.height}), strength ${Number(c.refine.strength).toFixed(2)}, ${c.refine.steps} steps</dd>` : ""}${c.enhance ? `
       <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
@@ -2942,7 +2979,8 @@ function renderKleinSide(c) {
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Guidance</dt><dd>${Number(c.cfg).toFixed(1)}</dd>
       <dt>Size</dt><dd>${c.size && c.size !== "match" ? esc(c.size) : swap ? "Match the body" : "Match image 1"} · ${c.width}×${c.height} (${mpText(c.res)})</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.refine ? `
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.twoStage ? `
+      <dt>Two-stage</dt><dd>${twoFact(c)}</dd>` : ""}${c.refine ? `
       <dt>Refine</dt><dd>${c.refine.size}p (${c.refine.width}×${c.refine.height}), strength ${Number(c.refine.strength).toFixed(2)}, ${c.refine.steps} steps</dd>` : ""}${c.enhance ? `
       <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
@@ -2996,7 +3034,8 @@ function renderPrunaSide(c) {
       ${lorasFact(c)}
       <dt>Steps</dt><dd>${c.steps}</dd>
       <dt>Size</dt><dd>${sheet ? "Sheet" : c.size && c.size !== "match" ? esc(c.size) : list[0] ? "Match picture 1" : "1:1"} · ${c.width}×${c.height} (${mpText(c.res)})</dd>
-      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.refine ? `
+      <dt>Seed</dt><dd class="seed-dd">${c.seed}<button class="copy" data-act="copySeed" aria-label="Copy seed">${ICON.copy}</button></dd>${c.twoStage ? `
+      <dt>Two-stage</dt><dd>${twoFact(c)}</dd>` : ""}${c.refine ? `
       <dt>Refine</dt><dd>${c.refine.size}p (${c.refine.width}×${c.refine.height}), strength ${Number(c.refine.strength).toFixed(2)}, ${c.refine.steps} steps</dd>` : ""}${c.enhance ? `
       <dt>Enhance</dt><dd>${enhanceFact(c)}</dd>` : ""}${c.took ? `
       <dt>Render time</dt><dd>${tookText(c.took)}</dd>` : ""}
@@ -3093,13 +3132,15 @@ function showProgress(clip) {
 /* A real render's steps and its moving preview come from ComfyUI as it samples. */
 const SAMPLER_NODE = "15";
 const REFINE_NODE = "158";   // the Refine pass's sampler (refine.py)
+const FINISH_NODE = "1015";  // Two-stage's finishing sampler (two_stage.py): its steps come after the switch
 
 function onProgress(d) {
   const clip = state.clips.find((c) => c.prompt_id && c.prompt_id === d.prompt_id);
-  if (!clip || !isBusy(clip) || (String(d.node) !== SAMPLER_NODE && String(d.node) !== REFINE_NODE)) return;
+  if (!clip || !isBusy(clip) || (String(d.node) !== SAMPLER_NODE && String(d.node) !== REFINE_NODE && String(d.node) !== FINISH_NODE)) return;
   const wasQueued = clip.status === "queued";
   clip.status = "rendering";
   if (String(d.node) === REFINE_NODE) clip.refineStep = Math.max(clip.refineStep || 0, Number(d.value) || 0), clip.step = clip.steps;
+  else if (String(d.node) === FINISH_NODE) clip.step = Math.max(clip.step || 0, (clip.twoStage?.switch || 0) + (Number(d.value) || 0));
   else clip.step = Math.max(clip.step || 0, Number(d.value) || 0);
   if (wasQueued) redrawClip(); else showProgress(clip);
 }
@@ -4475,6 +4516,7 @@ const ACT = {
       loras: c.loras.map((l) => ({ id: l.name, name: l.name, strength: l.strength, on: true })) },
       kindOf(c) === "image" ? { cfg: c.cfg } : { len: c.len, refmods: (c.refmods || []).filter((m) => RM.files.includes(m.file)), sound: !c.silent,
         refine: c.refine ? { size: c.refine.size, strength: c.refine.strength } : { size: 0 },
+        twoStage: c.twoStage ? { size: c.twoStage.size, model: c.twoStage.model === modelOf(c.model)?.id ? "" : c.twoStage.model, switch: c.twoStage.switch } : { size: 0 },
         vae: (OPT.vaes?.video || []).includes(c.vae) ? c.vae : "", audio_vae: (OPT.vaes?.audio || []).includes(c.audio_vae) ? c.audio_vae : "" },
       { sampler: c.sampler || "", scheduler: c.scheduler || "" });
     if (kindOf(c) === "video") state.motion = c.motion && motionSource(c.motion.from) ? c.motion.from : null;
@@ -4608,6 +4650,9 @@ const CHANGE = {
   motionDmd: (el) => { state.motionDmd = el.checked; renderSettings(); $("pill").textContent = summary(); saveUi(); },
   peoplePicture: (el) => { state.motionPeople[Number(el.dataset.index)].picture = Number(el.value); saveUi(); },
   sheetRole: (el) => { state.prunaSheet.roles[Number(el.dataset.id)] = el.value; render(); saveUi(); },
+  twoSize: (el) => { state.settings.twoStage = { ...twoOf(state.settings), size: Number(el.value) }; render(); $("pill").textContent = summary(); saveUi(); },
+  twoModel: (el) => { state.settings.twoStage = { ...twoOf(state.settings), model: el.value }; render(); saveUi(); },
+  twoSwitch: (el) => { state.settings.twoStage = { ...twoOf(state.settings), switch: Number(el.value) }; render(); saveUi(); },
   refineSize: (el) => { state.settings.refine = { ...refineOf(state.settings), size: Number(el.value) }; render(); $("pill").textContent = summary(); saveUi(); },
   refineStrength: (el) => { state.settings.refine = { ...refineOf(state.settings), strength: Number(el.value) }; render(); saveUi(); },
   sampler: (el) => { state.settings.sampler = el.value; render(); },
@@ -4626,6 +4671,7 @@ const CHANGE = {
 };
 
 const INPUT = {
+  twoSwitch: (el) => { const v = $("twoSwitchVal"); if (v) v.textContent = `${el.value} of ${Number(el.max) + 1} steps`; },
   // Face swap's sliders: LanPaint steps, the mask's grow and soft edge, Refine face's strength.
   swapNum: (el) => {
     const k = state.kleinSettings, key = el.dataset.id;
