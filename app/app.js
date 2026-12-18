@@ -602,12 +602,12 @@ function openCompare() {
   const videos = pair.some((c) => kindOf(c) !== "image");
   $("cmpView").innerHTML = `
     <div class="cmp-top">
-      <span class="cmp-name"><b>Left</b> ${cmpLabel(pair[0])}</span>
+      <button class="cmp-name" data-act="cmpShow" data-id="100" title="Show all of the left one"><b>Left</b> ${cmpLabel(pair[0])}</button>
       <span class="cmp-tools">${videos ? `
         <button class="btn" data-act="cmpPlay" id="cmpPlayBtn">${ICON.pause}Pause</button>
         <span class="cmp-sound">Sound <button class="chip ${CMP.sound === 0 ? "on" : ""}" data-act="cmpSound" data-id="0">Off</button><button class="chip ${CMP.sound === 1 ? "on" : ""}" data-act="cmpSound" data-id="1">Left</button><button class="chip ${CMP.sound === 2 ? "on" : ""}" data-act="cmpSound" data-id="2">Right</button></span>` : ""}
         <button class="lm-close" data-act="closeCompare" aria-label="Close">×</button></span>
-      <span class="cmp-name right"><b>Right</b> ${cmpLabel(pair[1])}</span>
+      <button class="cmp-name right" data-act="cmpShow" data-id="0" title="Show all of the right one"><b>Right</b> ${cmpLabel(pair[1])}</button>
     </div>
     <div class="cmp-stage" id="cmpStage">
       ${media(pair[0], 0)}
@@ -4064,6 +4064,13 @@ const ACT = {
   clearPicked: () => { state.picked.clear(); state.lastPicked = null; render(); },
   openCompare: () => openCompare(),
   closeCompare: () => closeCompare(),
+  // Slide the line all the way across, so the clicked one shows whole; clicking it again brings the line back.
+  cmpShow: (id) => {
+    const to = CMP.at === Number(id) ? 50 : Number(id);
+    $("cmpView").classList.add("sliding");
+    cmpSet(to);
+    setTimeout(() => $("cmpView").classList.remove("sliding"), 350);
+  },
   cmpPlay: () => {
     const vids = [$("cmp0"), $("cmp1")].filter((v) => v && v.tagName === "VIDEO");
     if (!vids.length) return;

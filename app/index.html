@@ -441,6 +441,10 @@ body.dragging-ref .composer { border-color: var(--line-strong); }
 .cmp-view[hidden] { display: none; }
 .cmp-top { width: 100%; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; color: var(--text); font-size: 14px; }
 .cmp-name { color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp-name { background: none; border: 0; padding: 4px 6px; border-radius: 6px; font: inherit; cursor: pointer; justify-self: stretch; text-align: left; }
+.cmp-name:hover { background: rgba(255,255,255,.06); color: var(--text); }
+.cmp-view.sliding .cmp-right { transition: clip-path .3s ease; }
+.cmp-view.sliding .cmp-line { transition: left .3s ease; }
 .cmp-name b { color: var(--text); margin-right: 6px; }
 .cmp-name.right { text-align: right; }
 .cmp-tools { display: flex; align-items: center; gap: 12px; }
